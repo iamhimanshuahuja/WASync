@@ -1,0 +1,98 @@
+import { useEffect, useState } from "react";
+import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play } from "lucide-react";
+import { backend, ApiError } from "@/lib/api";
+import { navigate, usePath } from "@/lib/router";
+import type { WorkerStatus } from "@/lib/types";
+import { stateLabel, stateTone } from "@/lib/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { DashboardPage } from "@/pages/Dashboard";
+import { CampaignsPage } from "@/pages/Campaigns";
+import { QueuePage } from "@/pages/Queue";
+import { SettingsPage } from "@/pages/Settings";
+import { AboutPage } from "@/pages/About";
+import { ExitPage } from "@/pages/Exit";
+
+const nav = [
+  { path: "/", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/campaigns", label: "Campaigns", icon: Megaphone },
+  { path: "/queue", label: "Queue", icon: ListOrdered },
+  { path: "/settings", label: "Server settings", icon: Settings, localOnly: true },
+  { path: "/about", label: "About", icon: Info },
+];
+
+export function App() {
+  const path = usePath();
+  const [worker, setWorker] = useState<WorkerStatus | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [disconnected, setDisconnected] = useState(false);
+
+  useEffect(() => {
+    backend.status().then((s) => setWorker(s.worker)).catch((e) => {
+      if (e instanceof ApiError && e.status === 401) setAuthError(e.message);
+    });
+    return backend.subscribe(
+      (s) => { setWorker(s); setDisconnected(false); },
+      () => setDisconnected(true),
+    );
+  }, []);
+
+  if (authError) {
+    return (
+      <div className="grid min-h-screen place-items-center p-6">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-semibold">WASync</h1>
+          <p className="mt-2 text-muted-foreground">{authError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const page =
+    path === "/campaigns" ? <CampaignsPage /> :
+    path === "/queue" ? <QueuePage worker={worker} /> :
+    path === "/settings" ? <SettingsPage /> :
+    path === "/about" ? <AboutPage /> :
+    path === "/exit" ? <ExitPage /> :
+    <DashboardPage worker={worker} />;
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="hidden w-56 shrink-0 border-r border-border bg-card p-4 md:block">
+        <div className="mb-6 flex items-center gap-2 px-2">
+          <img src="/favicon.png" alt="" className="h-6 w-6" />
+          <span className="font-semibold">WASync</span>
+          <Badge className="ml-auto">{backend.target}</Badge>
+        </div>
+        <nav className="flex flex-col gap-1">
+          {nav.filter((n) => !n.localOnly || backend.target === "local").map((n) => (
+            <a
+              key={n.path}
+              href={n.path}
+              onClick={(e) => { e.preventDefault(); navigate(n.path); }}
+              className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted", path === n.path && "bg-muted font-medium")}
+            >
+              <n.icon className="h-4 w-4" /> {n.label}
+            </a>
+          ))}
+        </nav>
+      </aside>
+      <main className="flex-1">
+        <header className="flex flex-wrap items-center gap-3 border-b border-border bg-card px-6 py-3">
+          {worker && <Badge tone={stateTone(worker.state)}>{stateLabel[worker.state]}</Badge>}
+          {worker?.detail && <span className="text-sm text-muted-foreground">{worker.detail}</span>}
+          {disconnected && <Badge tone="warning">Reconnecting to local app…</Badge>}
+          <div className="ml-auto flex gap-2">
+            {worker?.state === "paused" ? (
+              <Button size="sm" onClick={() => backend.resumeAll()}><Play className="h-4 w-4" /> Resume campaigns</Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => backend.pauseAll()}><Pause className="h-4 w-4" /> Pause all</Button>
+            )}
+          </div>
+        </header>
+        <div className="mx-auto max-w-5xl p-6">{page}</div>
+      </main>
+    </div>
+  );
+}

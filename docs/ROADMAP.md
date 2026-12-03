@@ -1,0 +1,60 @@
+# WASync – Implementation Roadmap
+
+## Phase 1 – Local app foundation ✅ (this commit)
+
+Go launcher/server/worker, SQLite + migrations, port fallback and safe port change, single instance, local API security, persistent queue with crash recovery, WAHA client, Community/Cloud authorizers, 30-day retention, autostart, tray, embedded React UI (dashboard, campaigns, queue, Local Server Settings, about, exit confirmation), Supabase control-plane schema + quota functions, installers scripts, CI.
+
+## Phase 2 – Ship-ready desktop app
+
+- [ ] Run CI on Windows + macOS runners; fix platform issues found there
+- [ ] Test installers by hand on real Windows 10/11 and macOS (Intel + Apple Silicon)
+- [ ] Code signing (Windows certificate, Apple Developer ID + notarization secrets)
+- [ ] Proper icon set (monochrome template icon for the macOS menu bar)
+- [ ] Desktop notifications (campaign finished, queue paused)
+- [ ] CSV/XLSX import with column mapping; contact & suppression management screens
+- [ ] Per-message history view and CSV export
+- [ ] WAHA webhook/ack polling → `delivery_events` (delivered/read)
+- [ ] Attachments (image/document) via WAHA `sendImage`/`sendFile`
+- [ ] Device activation flow (sign in with Supabase in the browser → device token in keychain)
+- [ ] Update check against `application_versions`
+- [ ] Merge the original "master prompt" requirements
+
+## Phase 3 – Cloud web app (commercial)
+
+- [ ] Cloud API (same resources as local API) with Supabase auth
+- [ ] `CloudBackend` in `apps/web`
+- [ ] Cloud worker with campaign leases (Go, reusing queue/waha/campaigns packages over Postgres)
+- [ ] Optional cloud sync with explicit consent
+- [ ] Netlify deployment
+
+## Phase 4 – Superadmin portal (commercial)
+
+- [ ] Plans, licenses, devices, quota overrides, versions, audit log
+- [ ] Service-role edge functions that always write `audit_log`
+
+## Phase 5 – Open-source release (if chosen)
+
+- [ ] Pick license(s) (`docs/OPEN_SOURCE.md`), add LICENSE, CONTRIBUTING, SECURITY.md
+- [ ] Split or mark commercial directories
+- [ ] Public issue templates, release automation
+
+## Acceptance criteria status
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Clicking the icon starts the local server | ✅ Linux | ran the binary; `app_test: TestLaunchOpensBrowser…` |
+| Default browser opens automatically | ✅ (launcher calls OS opener) | `TestLaunchOpensBrowser…`; manual on Win/mac pending |
+| No separate runtime needed | ✅ | single static Go binary, UI embedded, pure-Go SQLite (no CGO on Windows) |
+| Local dashboard loads | ✅ | Playwright run against the real binary |
+| Port conflict handled automatically | ✅ | `server: TestBindFallsBack…`, `app: TestPortConflictFallsBack`, real run with 18765 occupied |
+| User can change preferred port | ✅ | `TestChangePortKeepsQueueAndSession`, Playwright 41915 → 18766 |
+| Port change doesn't interrupt queue | ✅ | worker has no HTTP dependency; same test checks worker + session |
+| Multiple clicks don't duplicate | ✅ | `instance` tests + real second launch exits 0, 1 process |
+| Browser closure doesn't stop processing | ✅ | Playwright: browser closed, WAHA stub still received messages; `TestWorkerRunsWithoutAnyClient` |
+| Campaign state survives restart | ✅ | `TestExitRequires…` restarts app; `TestCrashRecoveryDoesNotResendUnknown` |
+| Tray controls work | ⚠️ code done, compiled for Windows; not run on a desktop | needs manual test |
+| License expiry blocks sending | ✅ | `queue: TestLicenseExpired…`, `quota_test.sql` |
+| Quota enforced across devices | ✅ (DB level) | `supabase/tests/quota_test.sql` (two devices, one quota) |
+| 30-day cleanup | ✅ | `retention: TestRetention` |
+| Local APIs protected | ✅ | `app: TestSecurity` (no session, rebinding, replay, cross-origin, CSRF, CORS, secret leak) |
+| Windows & macOS installers built and tested | ❌ | scripts + CI job written; not run (no Windows/macOS machine here) |

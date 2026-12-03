@@ -1,0 +1,2 @@
+{ "name": "@wasync/superadmin", "private": true, "version": "0.0.0",
+  "description": "Superadmin portal (React + Supabase). Commercial tier. Not started: see docs/ROADMAP.md phase 4." }

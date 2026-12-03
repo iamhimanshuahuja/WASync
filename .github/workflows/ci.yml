@@ -1,0 +1,69 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: apps/local-app/go.mod, cache-dependency-path: apps/local-app/go.sum }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:local-ui
+      - name: Go tests
+        working-directory: apps/local-app
+        shell: bash
+        run: go vet ./... && go test ./...
+
+  supabase:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env: { PGHOST: localhost, PGUSER: postgres, PGPASSWORD: postgres }
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test-supabase.sh
+
+  package:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    needs: test
+    strategy:
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: apps/local-app/go.mod, cache-dependency-path: apps/local-app/go.sum }
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm ci && npm run build:local-ui
+          (cd apps/local-app && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o ../../dist/windows/WASync.exe ./cmd/wasync)
+          choco install innosetup -y --no-progress
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installers/windows/wasync.iss
+      - if: runner.os == 'macOS'
+        env:
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          make macos-arm64 macos-amd64
+          installers/macos/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: "wasync-${{ runner.os }}", path: "dist/**/*" }

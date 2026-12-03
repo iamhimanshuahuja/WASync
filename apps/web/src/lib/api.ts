@@ -1,0 +1,100 @@
+// Backend adapter. The same UI runs against two backends:
+//   LocalBackend - the Go app on 127.0.0.1 (cookie session + CSRF header)
+//   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
+// Pages only use the `Backend` interface, so features stay identical in both.
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public body?: unknown) {
+    super(message);
+  }
+}
+
+export interface Backend {
+  readonly target: "local" | "cloud";
+  status(): Promise<AppStatus>;
+  subscribe(onStatus: (s: WorkerStatus) => void, onError?: () => void): () => void;
+  campaigns(): Promise<Campaign[]>;
+  createCampaign(c: Partial<Campaign>): Promise<Campaign>;
+  campaignAction(id: number, action: "start" | "pause" | "resume" | "cancel"): Promise<Campaign>;
+  lists(): Promise<ContactList[]>;
+  createList(name: string): Promise<{ id: number }>;
+  importContacts(listId: number, consentSource: string, contacts: { phone: string; name: string }[]): Promise<{ imported: number; errors: { index: number; error: string }[] }>;
+  templates(): Promise<Template[]>;
+  createTemplate(name: string, body: string): Promise<{ id: number }>;
+  pauseAll(): Promise<void>;
+  resumeAll(): Promise<void>;
+  // Local-only capabilities (undefined in cloud mode)
+  settings?(): Promise<SettingsView>;
+  saveSettings?(s: LocalSettings): Promise<SettingsView>;
+  changePort?(port: number): Promise<{ url: string; activePort: number }>;
+  setWahaKey?(apiKey: string): Promise<void>;
+  exit?(force: boolean): Promise<void>;
+}
+
+class LocalBackend implements Backend {
+  readonly target = "local" as const;
+  private csrf: Promise<string> | null = null;
+
+  private token() {
+    this.csrf ??= this.req<{ csrfToken: string }>("GET", "/api/session").then((s) => s.csrfToken);
+    return this.csrf;
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET") headers["X-WASync-CSRF"] = await this.token();
+    const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+    const data = res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
+    if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? res.statusText, data);
+    return data as T;
+  }
+
+  status = () => this.req<AppStatus>("GET", "/api/status");
+  subscribe(onStatus: (s: WorkerStatus) => void, onError?: () => void) {
+    const es = new EventSource("/api/events");
+    es.addEventListener("status", (e) => onStatus(JSON.parse((e as MessageEvent).data)));
+    es.onerror = () => onError?.();
+    return () => es.close();
+  }
+  campaigns = () => this.req<Campaign[]>("GET", "/api/campaigns");
+  createCampaign = (c: Partial<Campaign>) => this.req<Campaign>("POST", "/api/campaigns", c);
+  campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
+  lists = () => this.req<ContactList[]>("GET", "/api/lists");
+  createList = (name: string) => this.req<{ id: number }>("POST", "/api/lists", { name });
+  importContacts = (listId: number, consentSource: string, contacts: { phone: string; name: string }[]) =>
+    this.req<{ imported: number; errors: { index: number; error: string }[] }>("POST", `/api/lists/${listId}/contacts`, { consentSource, contacts });
+  templates = () => this.req<Template[]>("GET", "/api/templates");
+  createTemplate = (name: string, body: string) => this.req<{ id: number }>("POST", "/api/templates", { name, body });
+  pauseAll = async () => void (await this.req("POST", "/api/queue/pause"));
+  resumeAll = async () => void (await this.req("POST", "/api/queue/resume"));
+  settings = () => this.req<SettingsView>("GET", "/api/settings");
+  saveSettings = (s: LocalSettings) => this.req<SettingsView>("PUT", "/api/settings", s);
+  changePort = (port: number) => this.req<{ url: string; activePort: number }>("POST", "/api/settings/port", { port });
+  setWahaKey = async (apiKey: string) => void (await this.req("PUT", "/api/credentials/waha", { apiKey }));
+  exit = async (force: boolean) => void (await this.req("POST", "/api/app/exit", { force }));
+}
+
+// Cloud backend: same resource shapes, served by the cloud API with a
+// Supabase session. Implemented in roadmap phase 3.
+class CloudBackend implements Backend {
+  readonly target = "cloud" as const;
+  private notYet<T>(): Promise<T> {
+    return Promise.reject(new ApiError(501, "The cloud workspace is not available yet. Use the desktop app."));
+  }
+  status = () => this.notYet<AppStatus>();
+  subscribe() { return () => {}; }
+  campaigns = () => this.notYet<Campaign[]>();
+  createCampaign = () => this.notYet<Campaign>();
+  campaignAction = () => this.notYet<Campaign>();
+  lists = () => this.notYet<ContactList[]>();
+  createList = () => this.notYet<{ id: number }>();
+  importContacts = () => this.notYet<{ imported: number; errors: { index: number; error: string }[] }>();
+  templates = () => this.notYet<Template[]>();
+  createTemplate = () => this.notYet<{ id: number }>();
+  pauseAll = () => this.notYet<void>();
+  resumeAll = () => this.notYet<void>();
+}
+
+export const backend: Backend = __WASYNC_TARGET__ === "cloud" ? new CloudBackend() : new LocalBackend();

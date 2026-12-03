@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasync.app/schemas/campaign.json",
+  "title": "Campaign",
+  "type": "object",
+  "required": ["id", "name", "status", "mode", "counts"],
+  "properties": {
+    "id": { "type": "integer" },
+    "name": { "type": "string", "minLength": 1 },
+    "templateId": { "type": "integer" },
+    "listId": { "type": "integer" },
+    "status": { "enum": ["draft", "running", "paused", "completed", "cancelled"] },
+    "mode": { "enum": ["local", "cloud"], "description": "Which worker owns the campaign. A campaign is never executed by both." },
+    "minDelayMs": { "type": "integer", "minimum": 0 },
+    "maxDelayMs": { "type": "integer", "minimum": 0 },
+    "createdAt": { "type": "integer" },
+    "startedAt": { "type": "integer" },
+    "completedAt": { "type": "integer" },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "pending": { "type": "integer" }, "sent": { "type": "integer" }, "failed": { "type": "integer" },
+        "unknown": { "type": "integer" }, "skipped": { "type": "integer" }, "cancelled": { "type": "integer" }
+      }
+    }
+  }
+}

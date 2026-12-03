@@ -1,0 +1,2 @@
+{ "name": "@wasync/api-contracts", "private": true, "version": "0.1.0",
+  "description": "Language-independent API contracts (OpenAPI + JSON Schema) shared by the Go local app, the web app and the cloud API." }

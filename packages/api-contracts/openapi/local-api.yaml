@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: WASync local API
+  version: 0.1.0
+  description: |
+    Served by the desktop app on 127.0.0.1. Browser-only: requires the
+    `wasync_session` cookie (obtained via /auth/exchange) and, for
+    non-GET requests, an `Origin` equal to the app origin plus the
+    `X-WASync-CSRF` header from GET /api/session. No CORS.
+    The cloud API exposes the same campaign/list/template resources.
+servers: [{ url: "http://127.0.0.1:18765" }]
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: wasync_session }
+    csrf: { type: apiKey, in: header, name: X-WASync-CSRF }
+  schemas:
+    Error: { type: object, properties: { error: { type: string } } }
+    LocalSettings: { $ref: "../schemas/local-settings.schema.json" }
+    Campaign: { $ref: "../schemas/campaign.schema.json" }
+    WorkerStatus:
+      type: object
+      properties:
+        state: { enum: [idle, processing, paused, waha_disconnected, internet_disconnected, license_expired, quota_exhausted, not_activated, error, stopped] }
+        detail: { type: string }
+        activeCampaignId: { type: integer }
+        pending: { type: integer }
+        sentToday: { type: integer }
+security: [{ session: [] }]
+paths:
+  /api/health:
+    get: { security: [], summary: Liveness (used by the launcher), responses: { "200": { description: ok } } }
+  /auth/launch:
+    get: { security: [], summary: "Sign-in page; reads #t=<token> from the fragment", responses: { "200": { description: html } } }
+  /auth/exchange:
+    post: { security: [], summary: Exchange single-use launch token for session cookie, responses: { "204": { description: signed in }, "401": { description: invalid token } } }
+  /api/session:
+    get: { summary: CSRF token, edition, version, responses: { "200": { description: ok } } }
+  /api/status:
+    get: { summary: Server + worker status, responses: { "200": { description: ok } } }
+  /api/events:
+    get: { summary: "Server-Sent Events: `status` events carry WorkerStatus", responses: { "200": { description: text/event-stream } } }
+  /api/settings:
+    get: { summary: Settings plus active server info, responses: { "200": { description: ok } } }
+    put: { security: [{ session: [], csrf: [] }], summary: Update settings (not the port), responses: { "200": { description: ok }, "400": { description: invalid } } }
+  /api/settings/port:
+    post:
+      security: [{ session: [], csrf: [] }]
+      summary: Bind new port, then persist, then drain old listener
+      responses: { "200": { description: "{url, activePort}" }, "409": { description: port in use; old address still works }, "400": { description: invalid port } }
+  /api/credentials/waha:
+    put: { security: [{ session: [], csrf: [] }], summary: Store WAHA API key in OS keychain, responses: { "200": { description: ok } } }
+  /api/campaigns:
+    get: { summary: List campaigns, responses: { "200": { description: Campaign[] } } }
+    post: { security: [{ session: [], csrf: [] }], summary: Create draft (mode local), responses: { "201": { description: Campaign } } }
+  /api/campaigns/{id}:
+    get: { summary: Get campaign, responses: { "200": { description: Campaign }, "404": { description: not found } } }
+  /api/campaigns/{id}/{action}:
+    post: { security: [{ session: [], csrf: [] }], summary: "action = start | pause | resume | cancel", responses: { "200": { description: Campaign }, "409": { description: invalid state } } }
+  /api/lists:
+    get: { summary: Contact lists, responses: { "200": { description: ok } } }
+    post: { security: [{ session: [], csrf: [] }], summary: Create list, responses: { "201": { description: ok } } }
+  /api/lists/{id}/contacts:
+    post: { security: [{ session: [], csrf: [] }], summary: "Import contacts {consentSource, contacts[]}", responses: { "200": { description: "{imported, errors[]}" } } }
+  /api/templates:
+    get: { summary: Templates, responses: { "200": { description: ok } } }
+    post: { security: [{ session: [], csrf: [] }], summary: Create template, responses: { "201": { description: ok } } }
+  /api/suppressions:
+    post: { security: [{ session: [], csrf: [] }], summary: Suppress a number, responses: { "200": { description: ok } } }
+  /api/queue/pause:
+    post: { security: [{ session: [], csrf: [] }], summary: Pause all campaigns, responses: { "200": { description: WorkerStatus } } }
+  /api/queue/resume:
+    post: { security: [{ session: [], csrf: [] }], summary: Resume, responses: { "200": { description: WorkerStatus } } }
+  /api/maintenance/retention:
+    post: { security: [{ session: [], csrf: [] }], summary: Run retention cleanup now, responses: { "200": { description: ok } } }
+  /api/app/exit:
+    post: { security: [{ session: [], csrf: [] }], summary: "Exit; 409 if campaigns running and force=false", responses: { "202": { description: exiting }, "409": { description: needs confirmation } } }

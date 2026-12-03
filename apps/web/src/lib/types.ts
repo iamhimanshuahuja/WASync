@@ -1,0 +1,75 @@
+// Mirrors packages/api-contracts/openapi/local-api.yaml.
+export type WorkerState =
+  | "idle" | "processing" | "paused" | "waha_disconnected" | "internet_disconnected"
+  | "license_expired" | "quota_exhausted" | "not_activated" | "error" | "stopped";
+
+export interface WorkerStatus {
+  state: WorkerState;
+  detail?: string;
+  activeCampaignId?: number;
+  pending: number;
+  sentToday: number;
+  updatedAt: number;
+}
+
+export interface ServerStatus {
+  status: string;
+  host: string;
+  activePort: number;
+  preferredPort: number;
+  url: string;
+  startedAt: number;
+  uptimeSeconds: number;
+}
+
+export interface AppStatus {
+  server: ServerStatus;
+  worker: WorkerStatus;
+  version: string;
+  edition: string;
+}
+
+export interface LocalSettings {
+  host: string;
+  preferredPort: number;
+  autoSelectPort: boolean;
+  openBrowserOnLaunch: boolean;
+  backgroundProcessing: boolean;
+  startOnLogin: boolean;
+  desktopNotifications: boolean;
+  wahaBaseUrl: string;
+  wahaSession: string;
+  cloudUrl: string;
+  retentionDays: number;
+}
+
+export interface SettingsView extends LocalSettings {
+  wahaApiKeyConfigured: boolean;
+  activeHost: string;
+  activePort: number;
+  activeUrl: string;
+  portFellBack: boolean;
+  dataDir: string;
+  databasePath: string;
+}
+
+export type CampaignStatus = "draft" | "running" | "paused" | "completed" | "cancelled";
+export type CampaignMode = "local" | "cloud";
+
+export interface Campaign {
+  id: number;
+  name: string;
+  templateId: number;
+  listId: number;
+  status: CampaignStatus;
+  mode: CampaignMode;
+  minDelayMs: number;
+  maxDelayMs: number;
+  createdAt: number;
+  startedAt?: number;
+  completedAt?: number;
+  counts: { pending: number; sent: number; failed: number; unknown: number; skipped: number; cancelled: number };
+}
+
+export interface ContactList { id: number; name: string; contactCount: number }
+export interface Template { id: number; name: string; body: string }

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+!apps/local-app/internal/webui/dist/
+apps/local-app/internal/webui/dist/app/
+apps/local-app/.devdata/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example

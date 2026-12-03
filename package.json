@@ -1,0 +1,10 @@
+{
+  "name": "wasync",
+  "private": true,
+  "workspaces": ["apps/web", "apps/superadmin", "packages/*"],
+  "scripts": {
+    "build:local-ui": "npm run build:local -w apps/web",
+    "build:web": "npm run build:cloud -w apps/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
