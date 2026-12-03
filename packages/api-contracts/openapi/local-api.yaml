@@ -49,6 +49,12 @@ paths:
       responses: { "200": { description: "{url, activePort}" }, "409": { description: port in use; old address still works }, "400": { description: invalid port } }
   /api/credentials/waha:
     put: { security: [{ session: [], csrf: [] }], summary: Store WAHA API key in OS keychain, responses: { "200": { description: ok } } }
+  /api/license:
+    get: { summary: "License state {edition, cloudUrl, activated}", responses: { "200": { description: ok } } }
+  /api/license/activate:
+    post: { security: [{ session: [], csrf: [] }], summary: "Exchange a one-time activation code {cloudUrl, code}; device token goes to the OS keychain", responses: { "200": { description: "{edition, cloudUrl, activated, workspaceName}" }, "400": { description: invalid code, URL, expired license or device limit }, "502": { description: license server unreachable } } }
+  /api/license/deactivate:
+    post: { security: [{ session: [], csrf: [] }], summary: Forget the device token, responses: { "200": { description: ok } } }
   /api/campaigns:
     get: { summary: List campaigns, responses: { "200": { description: Campaign[] } } }
     post: { security: [{ session: [], csrf: [] }], summary: Create draft (mode local), responses: { "201": { description: Campaign } } }

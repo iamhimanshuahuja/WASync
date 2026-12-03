@@ -73,3 +73,10 @@ export interface Campaign {
 
 export interface ContactList { id: number; name: string; contactCount: number }
 export interface Template { id: number; name: string; body: string }
+
+export interface LicenseView {
+  edition: "community" | "cloud";
+  cloudUrl: string;
+  activated: boolean;
+  workspaceName?: string;
+}

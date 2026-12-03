@@ -1,4 +1,13 @@
 # @wasync/ui
 
-Reserved. Shared code will move here when the cloud web app and superadmin portal need it
-(today it lives in `apps/web/src/{components/ui,lib}`). See docs/ARCHITECTURE.md, "Code sharing".
+Shared shadcn-style components (`button`, `card`, `badge`, `input`, `switch`), `cn()` and the design tokens,
+used by `apps/web` and `apps/superadmin`. Shipped as source: each app's Vite build compiles it.
+
+```ts
+import { Button } from "@wasync/ui/button";
+```
+```css
+@import "tailwindcss";
+@import "@wasync/ui/tokens.css";
+@source "../../../packages/ui/src"; /* path from the app's src/ */
+```

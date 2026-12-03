@@ -30,6 +30,19 @@ cd apps/local-app && go run ./cmd/wasync      # starts tray + opens browser
 
 Tests: `make test` (Go + TypeScript), `make test-supabase` (needs Postgres).
 
+### End to end with a local control plane (licensing + superadmin portal)
+
+Needs Docker and the Supabase CLI.
+
+```bash
+scripts/dev-supabase.sh               # local Supabase, plans, superadmin login admin@wasync.local / wasync-admin-123
+supabase functions serve              # leave running
+npm run dev -w apps/superadmin        # portal: http://127.0.0.1:5174
+```
+
+In the portal: create a user, a workspace, assign a license, issue an activation code. In the desktop app:
+*Server settings → License*, license server `http://127.0.0.1:54321/functions/v1`, paste the code.
+
 Packaging: `make windows` + `installers/windows/wasync.iss` (Inno Setup); on macOS `make macos-arm64 macos-amd64 && installers/macos/build-app.sh`. CI builds both on demand.
 
 Docs: [Requirements](docs/PRODUCT_REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Open-source plan](docs/OPEN_SOURCE.md)

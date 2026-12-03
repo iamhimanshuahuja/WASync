@@ -1,0 +1,18 @@
+# Superadmin portal. Base directory: apps/superadmin
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the site's environment,
+# and ADMIN_ALLOWED_ORIGINS on the Supabase `admin` function to this site's origin.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"

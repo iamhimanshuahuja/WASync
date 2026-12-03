@@ -15,7 +15,8 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [ ] Per-message history view and CSV export
 - [ ] WAHA webhook/ack polling → `delivery_events` (delivered/read)
 - [ ] Attachments (image/document) via WAHA `sendImage`/`sendFile`
-- [ ] Device activation flow (sign in with Supabase in the browser → device token in keychain)
+- [x] Device activation with a one-time code from the superadmin portal → device token in keychain (Server settings → License)
+- [ ] Optional: activate by signing in with Supabase in the browser instead of a code
 - [ ] Update check against `application_versions`
 - [ ] Merge the original "master prompt" requirements
 
@@ -29,8 +30,13 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 
 ## Phase 4 – Superadmin portal (commercial)
 
-- [ ] Plans, licenses, devices, quota overrides, versions, audit log
-- [ ] Service-role edge functions that always write `audit_log`
+- [x] Operator sign-in (Supabase Auth, `superadmins` only)
+- [x] Users (create, password reset, block, superadmin role), workspaces and members
+- [x] Plans, licenses (assign, edit, suspend, renew period), per-license quota overrides
+- [x] Devices: one-time activation codes, rename, revoke; usage chart; audit log
+- [x] Service-role edge function (`supabase/functions/admin`) that always writes `audit_log`
+- [ ] Application versions management
+- [ ] Hosted deployment (Netlify + `ADMIN_ALLOWED_ORIGINS`) and MFA for operators
 
 ## Phase 5 – Open-source release (if chosen)
 

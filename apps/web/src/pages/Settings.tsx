@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatUptime } from "@/lib/utils";
 import { stateLabel } from "@/lib/status";
+import { LicenseCard } from "@/pages/License";
 
 export function SettingsPage() {
   const [s, setS] = useState<SettingsView | null>(null);
@@ -107,6 +108,8 @@ export function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <LicenseCard />
 
       <Card>
         <CardHeader><CardTitle>Status</CardTitle></CardHeader>

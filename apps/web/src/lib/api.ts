@@ -2,7 +2,7 @@
 //   LocalBackend - the Go app on 127.0.0.1 (cookie session + CSRF header)
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
-import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings } from "./types";
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
@@ -29,6 +29,9 @@ export interface Backend {
   saveSettings?(s: LocalSettings): Promise<SettingsView>;
   changePort?(port: number): Promise<{ url: string; activePort: number }>;
   setWahaKey?(apiKey: string): Promise<void>;
+  license?(): Promise<LicenseView>;
+  activateLicense?(cloudUrl: string, code: string): Promise<LicenseView>;
+  deactivateLicense?(): Promise<LicenseView>;
   exit?(force: boolean): Promise<void>;
 }
 
@@ -73,6 +76,9 @@ class LocalBackend implements Backend {
   saveSettings = (s: LocalSettings) => this.req<SettingsView>("PUT", "/api/settings", s);
   changePort = (port: number) => this.req<{ url: string; activePort: number }>("POST", "/api/settings/port", { port });
   setWahaKey = async (apiKey: string) => void (await this.req("PUT", "/api/credentials/waha", { apiKey }));
+  license = () => this.req<LicenseView>("GET", "/api/license");
+  activateLicense = (cloudUrl: string, code: string) => this.req<LicenseView>("POST", "/api/license/activate", { cloudUrl, code });
+  deactivateLicense = () => this.req<LicenseView>("POST", "/api/license/deactivate");
   exit = async (force: boolean) => void (await this.req("POST", "/api/app/exit", { force }));
 }
 

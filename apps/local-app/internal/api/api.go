@@ -10,13 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/campaigns"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/config"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/credentials"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/license"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/queue"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/retention"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/security"
@@ -80,6 +83,11 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 	authed.HandleFunc("PUT /api/settings", d.putSettings)
 	authed.HandleFunc("POST /api/settings/port", d.changePort)
 	authed.HandleFunc("PUT /api/credentials/waha", d.putWAHAKey)
+	authed.HandleFunc("GET /api/license", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, d.licenseView(""))
+	})
+	authed.HandleFunc("POST /api/license/activate", d.activateLicense)
+	authed.HandleFunc("POST /api/license/deactivate", d.deactivateLicense)
 
 	authed.HandleFunc("GET /api/campaigns", func(w http.ResponseWriter, r *http.Request) {
 		list, err := d.Campaigns.List(r.Context())
@@ -434,6 +442,76 @@ func (d *Deps) exit(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- helpers ----
+
+type licenseView struct {
+	Edition       string `json:"edition"`
+	CloudURL      string `json:"cloudUrl"`
+	Activated     bool   `json:"activated"`
+	WorkspaceName string `json:"workspaceName,omitempty"`
+}
+
+func (d *Deps) licenseView(workspace string) licenseView {
+	return licenseView{
+		Edition:       d.Edition(),
+		CloudURL:      d.Settings.Get().CloudURL,
+		Activated:     credentials.IsSet(credentials.DeviceToken),
+		WorkspaceName: workspace,
+	}
+}
+
+// activateLicense exchanges a one-time code from the superadmin portal for a
+// device token. The token goes to the OS keychain; only the cloud URL is
+// written to settings.json.
+func (d *Deps) activateLicense(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CloudURL string `json:"cloudUrl"`
+		Code     string `json:"code"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if strings.TrimSpace(in.Code) == "" {
+		writeErr(w, 400, "enter the activation code")
+		return
+	}
+	if in.CloudURL == "" {
+		in.CloudURL = d.Settings.Get().CloudURL
+	}
+	base, err := license.ValidateCloudURL(in.CloudURL)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	name, _ := os.Hostname()
+	act, err := license.Activate(r.Context(), base, in.Code, name, d.Version)
+	switch {
+	case errors.Is(err, license.ErrUnavailable):
+		writeErr(w, 502, "could not reach the license server: "+err.Error())
+		return
+	case err != nil:
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := credentials.Set(credentials.DeviceToken, act.DeviceToken); err != nil {
+		writeErr(w, 500, "could not store device token in the OS credential store: "+err.Error())
+		return
+	}
+	if _, err := d.Settings.Update(func(s *config.Settings) { s.CloudURL = base }); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, d.licenseView(act.WorkspaceName))
+}
+
+// deactivateLicense forgets the device token. The device stays listed in the
+// portal until an operator revokes it.
+func (d *Deps) deactivateLicense(w http.ResponseWriter, r *http.Request) {
+	if err := credentials.Set(credentials.DeviceToken, ""); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, d.licenseView(""))
+}
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")

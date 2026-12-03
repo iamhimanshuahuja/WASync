@@ -47,11 +47,12 @@ WASync/
       migrations/         SQLite migrations (embedded)
       assets/             icons
     web/                  React UI. --mode desktop → embedded; --mode cloud → Netlify   [open core + commercial adapter]
-    superadmin/           operator portal (planned)                                    [commercial]
+    superadmin/           operator portal (React + Supabase Auth, `admin` edge function) [commercial]
     cloud-worker/         cloud queue (planned)                                        [commercial]
   packages/
     api-contracts/        OpenAPI + JSON Schema + message-status contract              [open core]
-    ui/ shared/ validation/   reserved for code shared by web + superadmin
+    ui/                   shared shadcn-style components + design tokens (web + superadmin)
+    shared/ validation/   reserved for code shared by web + superadmin
   supabase/               control-plane schema, RLS, quota functions, edge functions   [commercial]
   installers/{windows,macos}
   scripts/                test-supabase.sh
@@ -147,6 +148,8 @@ Files: `settings.json`, `wasync.db` (+WAL), `wasync.log` (rotates at 10 MB), `in
 - `Community` – no cloud URL configured. Always authorizes. Used by open-source builds.
 - `Cloud` – calls `reserve-quota` / `settle-quota` edge functions with the device token. Errors map to `license_expired`, `quota_exhausted`, `device_not_active`, or unreachable (→ pause).
 
+Activation: an operator issues a one-time code in the superadmin portal (`device_activation_codes`, SHA-256 only). The desktop app sends it to `activate-device`; `activate_device()` checks the code, the active license and the plan's `max_devices` under a workspace row lock, creates the device and returns a fresh device token once. The app stores it in the OS keychain (`POST /api/license/activate`). A license's `quota_override` replaces the plan quota.
+
 `reserve_quota` locks the license row (`FOR UPDATE`) so concurrent devices can't overspend, and is idempotent on `(workspace, idempotency_key)`; tested in `supabase/tests/quota_test.sql`.
 
 **Open-core trade-off:** in an open-source local app anyone can compile it with the `Community` authorizer, so local license checks are a convenience, not DRM. Revenue protection must come from what only the cloud provides (cloud worker, web app, team features, hosted WAHA, support, signed builds). Decide this before publishing (see `docs/OPEN_SOURCE.md`).
@@ -155,7 +158,7 @@ Files: `settings.json`, `wasync.db` (+WAL), `wasync.log` (rotates at 10 MB), `in
 
 - One React codebase (`apps/web`) with a `Backend` interface (`src/lib/api.ts`): `LocalBackend` (cookie + CSRF to the Go app) and `CloudBackend` (Supabase JWT to the cloud API). Pages only use the interface, which is how "everything manageable from the web app" is kept true.
 - Go ↔ TS: contracts in `packages/api-contracts`; `internal/config/contract_test.go` fails if Go settings drift from the JSON Schema.
-- `packages/ui|shared|validation` are reserved for when `apps/superadmin` needs the same components.
+- `packages/ui` holds the components and tokens shared by `apps/web` and `apps/superadmin` (shipped as source, compiled by each Vite build). `packages/shared|validation` are still reserved.
 
 ## 11. Lifecycle
 
