@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Copy, KeyRound, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, Copy, KeyRound, Plus, RefreshCw, Plug } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
@@ -49,6 +49,7 @@ export function WorkspacePage({ id }: { id: string }) {
 
       <LicensesCard ws={ws} plans={plans.data ?? []} reload={reload} />
       <DevicesCard ws={ws} hasLicense={!!active} reload={reload} />
+      <WahaCard ws={ws} reload={reload} />
       <MembersCard ws={ws} reload={reload} />
       <UsageCard ws={ws} />
     </div>
@@ -187,7 +188,7 @@ function LicenseForm({ plans, initial, busy, submitLabel, onSubmit, onCancel }: 
 function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: boolean; reload: () => void }) {
   const { msg, busy, run } = useAction(reload);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
-  const [hours, setHours] = useState("72");
+  const [hours, setHours] = useState("168");
 
   const issue = () => run(async () => {
     setCode(await call<{ code: string; expiresAt: string }>("create_activation_code", { workspaceId: ws.id, validHours: Number(hours) }));
@@ -203,18 +204,18 @@ function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: bo
       <CardContent className="grid gap-4">
         <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border p-4">
           <div className="grid gap-1.5">
-            <Label htmlFor="code-hours">Code valid for</Label>
+            <Label htmlFor="code-hours">Key can be used within</Label>
             <Select id="code-hours" className="w-36" value={hours} onChange={(e) => setHours(e.target.value)}>
-              <option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option>
+              <option value="24">1 day</option><option value="168">7 days</option><option value="720">30 days</option>
             </Select>
           </div>
-          <Button onClick={issue} disabled={busy}><KeyRound className="h-4 w-4" /> Issue activation code</Button>
+          <Button onClick={issue} disabled={busy}><KeyRound className="h-4 w-4" /> Generate license key</Button>
           {!hasLicense && <span className="text-sm text-warning">Assign an active license first, or activation will fail.</span>}
           {code && (
             <div className="basis-full rounded-md bg-primary/10 p-3">
-              <p className="text-sm">Send this code to the customer. It works once and is shown only now. Expires {fmtDateTime(code.expiresAt)}.</p>
+              <p className="text-sm">Give this license key to the customer. WASync asks for it on first start. It activates one computer, is shown only now, and must be used before {fmtDateTime(code.expiresAt)}.</p>
               <div className="mt-2 flex items-center gap-2">
-                <code className="rounded bg-card px-3 py-1.5 text-lg font-semibold tracking-wider">{code.code}</code>
+                <code className="break-all rounded bg-card px-3 py-1.5 font-mono text-base font-semibold tracking-wide">{code.code}</code>
                 <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(code.code)}><Copy className="h-3 w-3" /> Copy</Button>
               </div>
             </div>
@@ -242,20 +243,60 @@ function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: bo
                 </Td>
               </tr>
             ))}
-            {ws.devices.length === 0 && <tr><Td colSpan={7} className="text-center text-muted-foreground">No devices yet. Issue a code and activate the desktop app with it.</Td></tr>}
+            {ws.devices.length === 0 && <tr><Td colSpan={7} className="text-center text-muted-foreground">No devices yet. Generate a license key and enter it in the desktop app.</Td></tr>}
           </tbody>
         </Table>
         {openCodes.length > 0 && (
           <div className="text-sm">
-            <p className="mb-1 font-medium">Unused codes</p>
+            <p className="mb-1 font-medium">Unused license keys</p>
             {openCodes.map((c) => (
               <div key={c.id} className="flex items-center gap-3 border-b border-border py-1">
                 <span className="text-muted-foreground">Issued {fmtDateTime(c.createdAt)}, expires {fmtDateTime(c.expiresAt)}</span>
-                <Button size="sm" variant="ghost" onClick={() => run(() => call("revoke_code", { codeId: c.id }), "Code revoked.")}>Revoke</Button>
+                <Button size="sm" variant="ghost" onClick={() => run(() => call("revoke_code", { codeId: c.id }), "Key revoked.")}>Revoke</Button>
               </div>
             ))}
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---- WAHA ----
+
+function WahaCard({ ws, reload }: { ws: Workspace; reload: () => void }) {
+  const { msg, busy, run } = useAction(reload);
+  const [baseUrl, setBaseUrl] = useState(ws.waha?.baseUrl ?? "");
+  const [session, setSession] = useState(ws.waha?.session ?? "default");
+  const [apiKey, setApiKey] = useState("");
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (await run(() => call("set_waha", { workspaceId: ws.id, baseUrl, session, ...(apiKey ? { apiKey } : {}) }), "WAHA connection saved. Devices pick it up within a few minutes, or right away when WASync is opened.")) setApiKey("");
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Plug className="h-4 w-4" /> WAHA connection {ws.waha ? <Badge tone="success">managed</Badge> : <Badge>not set</Badge>}</CardTitle>
+        <CardDescription>Sent to every activated device of this workspace. Customers can't change it in the app while it is set here.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <form className="grid items-end gap-3 sm:grid-cols-[2fr_1fr_2fr_auto]" onSubmit={save}>
+          <Label className="grid gap-1.5"><span>WAHA URL</span><Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://waha.example.com" required /></Label>
+          <Label className="grid gap-1.5"><span>Session</span><Input value={session} onChange={(e) => setSession(e.target.value)} placeholder="default" /></Label>
+          <Label className="grid gap-1.5">
+            <span>API key {ws.waha?.apiKeyConfigured && <Badge tone="success">configured</Badge>}</span>
+            <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={ws.waha?.apiKeyConfigured ? "•••••••• (leave empty to keep)" : "X-Api-Key"} />
+          </Label>
+          <Button type="submit" disabled={busy}>Save</Button>
+        </form>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          {ws.waha && <span>Last changed {fmtDateTime(ws.waha.updatedAt)}</span>}
+          {ws.waha?.apiKeyConfigured && <Button size="sm" variant="ghost" onClick={() => confirm("Remove the stored WAHA API key?") && run(() => call("set_waha", { workspaceId: ws.id, baseUrl: ws.waha!.baseUrl, session: ws.waha!.session, apiKey: "" }), "API key removed.")}>Remove API key</Button>}
+          {ws.waha && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => confirm("Stop managing WAHA for this workspace? Devices keep their last settings and customers can edit them again.") && run(() => call("clear_waha", { workspaceId: ws.id }), "WAHA connection removed.")}>Stop managing</Button>}
+        </div>
+        <Notice msg={msg} />
       </CardContent>
     </Card>
   );

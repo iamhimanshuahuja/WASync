@@ -40,8 +40,9 @@ supabase functions serve              # leave running
 npm run dev -w apps/superadmin        # portal: http://127.0.0.1:5174
 ```
 
-In the portal: create a user, a workspace, assign a license, issue an activation code. In the desktop app:
-*Server settings → License*, license server `http://127.0.0.1:54321/functions/v1`, paste the code.
+In the portal: create a user and a workspace, assign a license, set the WAHA connection, generate a license key.
+Start the desktop app with the local license server (`"cloudUrl": "http://127.0.0.1:54321/functions/v1"` in its
+`settings.json`, or `make build CLOUD_URL=...`); it asks for the key in a popup and then shows the plan.
 
 Packaging: `make windows` + `installers/windows/wasync.iss` (Inno Setup); on macOS `make macos-arm64 macos-amd64 && installers/macos/build-app.sh`. CI builds both on demand.
 

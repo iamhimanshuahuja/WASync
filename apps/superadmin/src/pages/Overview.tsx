@@ -31,8 +31,9 @@ export function OverviewPage() {
             <li>Create the customer's user in <b>Users</b>.</li>
             <li>Create a workspace owned by that user in <b>Workspaces &amp; licenses</b>.</li>
             <li>Assign a license (plan, period, expiry, optional quota override).</li>
-            <li>Issue a device activation code and send it to the customer.</li>
-            <li>The customer pastes it in the desktop app under <i>Server settings → License</i>.</li>
+            <li>Set the workspace's WAHA connection (URL, session, API key).</li>
+            <li>Generate a license key and give it to the customer.</li>
+            <li>WASync asks for the key on start; it then shows the plan and uses your WAHA settings.</li>
           </ol>
         </CardContent>
       </Card>

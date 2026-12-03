@@ -6,9 +6,13 @@ overrides), device activation codes and revocation, usage, and the audit log.
 - Sign-in: Supabase Auth (email + password). Only users listed in `public.superadmins` get in.
 - Data: every read and write goes through the `admin` edge function (`supabase/functions/admin`), which checks
   the caller is a superadmin, uses the service role, and writes `audit_log` for every change.
-- Devices: the portal issues a one-time activation code (shown once, only its SHA-256 is stored). The customer
-  enters it in the desktop app under *Server settings → License*; the app calls `activate-device` and keeps the
-  returned device token in the OS keychain.
+- License keys: the portal generates a long one-time key (`WASYNC-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, ~124 bits,
+  shown once, only its SHA-256 is stored). WASync asks for it in a popup on start; the app calls `activate-device`,
+  keeps the returned device token in the OS keychain and shows the plan (quota, usage, period, expiry).
+  Campaigns can't be created or started until the computer is activated.
+- WAHA: operators set each workspace's WAHA URL, session and API key. Activated apps receive it from
+  `device-config` (on activation, on start and every 10 minutes), store the key in the keychain, and lock the
+  WAHA fields in Server settings.
 
 ## Run locally
 
@@ -19,7 +23,8 @@ npm run dev -w apps/superadmin          # http://127.0.0.1:5174
 ```
 
 Default login: `admin@wasync.local` / `wasync-admin-123` (override with `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
-Point the desktop app at `http://127.0.0.1:54321/functions/v1` in *Server settings → License*.
+For a local desktop build, set `"cloudUrl": "http://127.0.0.1:54321/functions/v1"` in its `settings.json` (or enter
+it in the activation popup). Release builds get it with `make build CLOUD_URL=...`.
 
 ## Production
 

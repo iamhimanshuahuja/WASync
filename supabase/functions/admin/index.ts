@@ -192,13 +192,14 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
   async get_workspace(c) {
     const id = str(c.p, "workspaceId");
     const ws = must(await c.db.from("workspaces").select("*").eq("id", id).single());
-    const [users, members, licenses, devices, codes, usage] = await Promise.all([
+    const [users, members, licenses, devices, codes, usage, waha] = await Promise.all([
       allUsers(c.db),
       c.db.from("workspace_members").select("user_id, role").eq("workspace_id", id),
       c.db.from("licenses").select("*, plans(name, monthly_quota, max_devices)").eq("workspace_id", id).order("created_at", { ascending: false }),
       c.db.from("devices").select("id, name, platform, app_version, activated_at, last_seen_at, revoked_at").eq("workspace_id", id).order("activated_at", { ascending: false }),
       c.db.from("device_activation_codes").select("id, created_at, expires_at, used_at, device_id").eq("workspace_id", id).order("created_at", { ascending: false }).limit(20),
       c.db.from("usage_daily").select("day, sent").eq("workspace_id", id).order("day", { ascending: false }).limit(31),
+      c.db.from("workspace_waha").select("base_url, session, api_key, updated_at").eq("workspace_id", id).maybeSingle(),
     ]);
     const email = new Map(users.map((u) => [u.id, u.email]));
     return {
@@ -216,7 +217,32 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
       })),
       activationCodes: (codes.data ?? []).map((k) => ({ id: k.id, createdAt: k.created_at, expiresAt: k.expires_at, usedAt: k.used_at, deviceId: k.device_id })),
       usage: usage.data ?? [],
+      // The API key itself is never sent to the portal.
+      waha: waha.data ? { baseUrl: waha.data.base_url, session: waha.data.session, apiKeyConfigured: !!waha.data.api_key, updatedAt: waha.data.updated_at } : null,
     };
+  },
+
+  // WAHA connection pushed to every device of the workspace.
+  // apiKey: omitted = keep the stored key, "" = remove it.
+  async set_waha(c) {
+    const id = str(c.p, "workspaceId");
+    const baseUrl = str(c.p, "baseUrl").replace(/\/+$/, "");
+    if (!/^https?:\/\/[^\s/]+/.test(baseUrl)) throw bad("WAHA URL must start with http:// or https://");
+    const row: Record<string, unknown> = {
+      workspace_id: id, base_url: baseUrl, session: str(c.p, "session", true) || "default",
+      updated_by: c.actor, updated_at: new Date().toISOString(),
+    };
+    if (c.p.apiKey !== undefined && c.p.apiKey !== null) row.api_key = String(c.p.apiKey) || null;
+    must(await c.db.from("workspace_waha").upsert(row));
+    await audit(c, "waha.set", `workspace:${id}`, { baseUrl, session: row.session, apiKeyChanged: "api_key" in row });
+    return { ok: true };
+  },
+
+  async clear_waha(c) {
+    const id = str(c.p, "workspaceId");
+    must(await c.db.from("workspace_waha").delete().eq("workspace_id", id));
+    await audit(c, "waha.clear", `workspace:${id}`);
+    return { ok: true };
   },
 
   async create_workspace(c) {
@@ -342,7 +368,7 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
   // ---- devices ----
   async create_activation_code(c) {
     const workspaceId = str(c.p, "workspaceId");
-    const hours = int(c.p, "validHours", true) ?? 72;
+    const hours = int(c.p, "validHours", true) ?? 168;
     if (hours < 1 || hours > 24 * 30) throw bad("validHours must be between 1 and 720");
     const code = activationCode();
     const row = must(await c.db.from("device_activation_codes").insert({

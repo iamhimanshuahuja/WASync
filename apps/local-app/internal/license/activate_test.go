@@ -51,7 +51,7 @@ func TestActivate(t *testing.T) {
 	ctx := context.Background()
 
 	a, err := Activate(ctx, srv.URL, " GOOD ", "mac", "1.0")
-	if err != nil || a.DeviceToken != "tok" || a.WorkspaceName != "Acme" {
+	if err != nil || a.DeviceToken != "tok" || a.Config.WorkspaceName != "Acme" {
 		t.Fatalf("activate: %+v %v", a, err)
 	}
 	if _, err := Activate(ctx, srv.URL, "BAD", "mac", "1.0"); !errors.Is(err, ErrInvalidCode) {

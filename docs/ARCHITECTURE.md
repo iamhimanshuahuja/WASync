@@ -132,7 +132,7 @@ Known limits: a malicious program already running as the same OS user can read `
 | macOS | `~/Library/Application Support/WASync` | `/Applications/WASync.app` |
 | Linux (dev) | `$XDG_DATA_HOME/wasync` | anywhere |
 
-Files: `settings.json`, `wasync.db` (+WAL), `wasync.log` (rotates at 10 MB), `instance.json`, `wasync.lock`, `attachments/`. Override with `WASYNC_DATA_DIR`.
+Files: `settings.json`, `license.json` (cached plan details, no secrets), `wasync.db` (+WAL), `wasync.log` (rotates at 10 MB), `instance.json`, `wasync.lock`, `attachments/`. Override with `WASYNC_DATA_DIR`.
 
 ## 8. Cloud vs local separation
 
@@ -148,7 +148,7 @@ Files: `settings.json`, `wasync.db` (+WAL), `wasync.log` (rotates at 10 MB), `in
 - `Community` – no cloud URL configured. Always authorizes. Used by open-source builds.
 - `Cloud` – calls `reserve-quota` / `settle-quota` edge functions with the device token. Errors map to `license_expired`, `quota_exhausted`, `device_not_active`, or unreachable (→ pause).
 
-Activation: an operator issues a one-time code in the superadmin portal (`device_activation_codes`, SHA-256 only). The desktop app sends it to `activate-device`; `activate_device()` checks the code, the active license and the plan's `max_devices` under a workspace row lock, creates the device and returns a fresh device token once. The app stores it in the OS keychain (`POST /api/license/activate`). A license's `quota_override` replaces the plan quota.
+Activation: an operator generates a one-time license key in the superadmin portal (`device_activation_codes`, SHA-256 only). When a license server is configured (settings `cloudUrl` or the build-time `config.DefaultCloudURL`) and the computer isn't activated, the dashboard shows a popup asking for it, and the local API refuses to create/start campaigns (`403 license_required`). The app sends the key to `activate-device`; `activate_device()` checks the key, the active license and the plan's `max_devices` under a workspace row lock, creates the device and returns a fresh device token once, plus the device configuration. `license.Manager` stores the token in the OS keychain and refreshes the configuration from `device-config` on start and every 10 minutes: plan details (cached in `license.json`, no secrets) and the operator-managed WAHA connection (`workspace_waha`; URL/session to settings.json, API key to the keychain; the WAHA fields are then read-only locally). A revoked device is detected on the next check and the popup asks for a new key. A license's `quota_override` replaces the plan quota.
 
 `reserve_quota` locks the license row (`FOR UPDATE`) so concurrent devices can't overspend, and is idempotent on `(workspace, idempotency_key)`; tested in `supabase/tests/quota_test.sql`.
 

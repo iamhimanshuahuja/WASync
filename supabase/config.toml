@@ -438,3 +438,6 @@ verify_jwt = false
 # Called by the desktop app before it has a device token.
 [functions.activate-device]
 verify_jwt = false
+
+[functions.device-config]
+verify_jwt = false

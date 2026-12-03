@@ -67,6 +67,8 @@ export function SettingsPage() {
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">Local Server Settings</h1>
 
+      <LicenseCard />
+
       <Card>
         <CardHeader><CardTitle>Server address</CardTitle><CardDescription>Access is restricted to this computer.</CardDescription></CardHeader>
         <CardContent className="grid gap-4">
@@ -95,10 +97,14 @@ export function SettingsPage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>WAHA connection</CardTitle><CardDescription>The API key is stored in your operating system's credential store, never in the browser.</CardDescription></CardHeader>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">WAHA connection {s.wahaManaged && <Badge tone="success">managed by your administrator</Badge>}</CardTitle>
+          <CardDescription>{s.wahaManaged ? "These settings come with your license and can only be changed by your WASync administrator." : "The API key is stored in your operating system's credential store, never in the browser."}</CardDescription>
+        </CardHeader>
         <CardContent className="grid gap-3 sm:max-w-md">
-          <div className="grid gap-1.5"><Label>WAHA URL</Label><Input defaultValue={s.wahaBaseUrl} onBlur={(e) => e.target.value !== s.wahaBaseUrl && save({ wahaBaseUrl: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label>Session</Label><Input defaultValue={s.wahaSession} onBlur={(e) => e.target.value !== s.wahaSession && save({ wahaSession: e.target.value })} /></div>
+          <fieldset disabled={s.wahaManaged} className="grid gap-3 disabled:opacity-70">
+          <div className="grid gap-1.5"><Label>WAHA URL</Label><Input key={s.wahaBaseUrl} defaultValue={s.wahaBaseUrl} onBlur={(e) => e.target.value !== s.wahaBaseUrl && save({ wahaBaseUrl: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label>Session</Label><Input key={s.wahaSession} defaultValue={s.wahaSession} onBlur={(e) => e.target.value !== s.wahaSession && save({ wahaSession: e.target.value })} /></div>
           <div className="grid gap-1.5">
             <Label>API key {s.wahaApiKeyConfigured && <Badge tone="success">configured</Badge>}</Label>
             <div className="flex gap-2">
@@ -106,10 +112,9 @@ export function SettingsPage() {
               <Button variant="outline" onClick={async () => { await backend.setWahaKey!(wahaKey); setWahaKey(""); setS({ ...s, wahaApiKeyConfigured: wahaKey !== "" }); }}>Save</Button>
             </div>
           </div>
+          </fieldset>
         </CardContent>
       </Card>
-
-      <LicenseCard />
 
       <Card>
         <CardHeader><CardTitle>Status</CardTitle></CardHeader>

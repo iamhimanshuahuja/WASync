@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play } from "lucide-react";
 import { backend, ApiError } from "@/lib/api";
 import { navigate, usePath } from "@/lib/router";
-import type { WorkerStatus } from "@/lib/types";
+import { needsActivation, type LicenseView, type WorkerStatus } from "@/lib/types";
+import { ActivationDialog } from "@/components/ActivationDialog";
 import { stateLabel, stateTone } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,11 +28,14 @@ export function App() {
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [disconnected, setDisconnected] = useState(false);
+  const [lic, setLic] = useState<LicenseView | null>(null);
+  const [askKey, setAskKey] = useState(false);
 
   useEffect(() => {
     backend.status().then((s) => setWorker(s.worker)).catch((e) => {
       if (e instanceof ApiError && e.status === 401) setAuthError(e.message);
     });
+    backend.license?.(true).then((l) => { setLic(l); setAskKey(needsActivation(l)); }).catch(() => {});
     return backend.subscribe(
       (s) => { setWorker(s); setDisconnected(false); },
       () => setDisconnected(true),
@@ -83,6 +87,9 @@ export function App() {
           {worker && <Badge tone={stateTone(worker.state)}>{stateLabel[worker.state]}</Badge>}
           {worker?.detail && <span className="text-sm text-muted-foreground">{worker.detail}</span>}
           {disconnected && <Badge tone="warning">Reconnecting to local app…</Badge>}
+          {lic && needsActivation(lic) && !askKey && (
+            <Button size="sm" variant="outline" onClick={() => setAskKey(true)}>Not activated · Enter license key</Button>
+          )}
           <div className="ml-auto flex gap-2">
             {worker?.state === "paused" ? (
               <Button size="sm" onClick={() => backend.resumeAll()}><Play className="h-4 w-4" /> Resume campaigns</Button>
@@ -93,6 +100,10 @@ export function App() {
         </header>
         <div className="mx-auto max-w-5xl p-6">{page}</div>
       </main>
+      {lic && askKey && (
+        <ActivationDialog lic={lic} onLater={() => setAskKey(false)}
+          onDone={(l) => { setLic(l); setAskKey(false); location.reload(); }} />
+      )}
     </div>
   );
 }

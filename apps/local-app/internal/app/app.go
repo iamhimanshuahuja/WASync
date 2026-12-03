@@ -49,6 +49,7 @@ type App struct {
 	Server    *server.Server
 	Worker    *queue.Worker
 	Campaigns *campaigns.Service
+	License   *license.Manager
 	Guard     *security.Guard
 
 	ctx      context.Context
@@ -105,11 +106,13 @@ func Start(o Options) (*App, error) {
 
 	a.Campaigns = &campaigns.Service{DB: a.DB}
 	a.Guard = security.NewGuard(a.DB)
+	a.License = license.NewManager(o.DataDir, a.Settings, o.Version)
 	a.Worker = queue.New(queue.Options{DB: a.DB, Sender: a.sender, Authorizer: a.authorizer})
 
 	deps := &api.Deps{
 		DB: a.DB, Settings: a.Settings, Worker: a.Worker, Campaigns: a.Campaigns, Guard: a.Guard,
 		Version: o.Version, DataDir: o.DataDir, Edition: func() string { return a.authorizer().Edition() },
+		License:        a.License,
 		InstanceSecret: lock.Secret,
 		OpenDashboard:  func() { a.OpenDashboard("/") },
 		RequestExit:    a.Exit,
@@ -147,6 +150,9 @@ func Start(o Options) (*App, error) {
 		a.wg.Add(1)
 		go func() { defer a.wg.Done(); a.Worker.Run(a.ctx) }()
 	}
+	// Plan details + operator-managed WAHA settings, refreshed periodically.
+	a.wg.Add(1)
+	go func() { defer a.wg.Done(); a.License.Run(a.ctx, 10*time.Minute) }()
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -200,11 +206,12 @@ func (a *App) sender() waha.Sender {
 
 func (a *App) authorizer() license.Authorizer {
 	s := a.Settings.Get()
-	if s.CloudURL == "" {
+	url := s.LicenseServer()
+	if url == "" {
 		return license.Community{}
 	}
 	tok, _ := credentials.Get(credentials.DeviceToken)
-	return license.NewCloud(s.CloudURL, tok)
+	return license.NewCloud(url, tok)
 }
 
 func (a *App) applySettings(old, next config.Settings) error {

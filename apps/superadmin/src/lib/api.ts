@@ -52,6 +52,7 @@ export interface Workspace {
   devices: Device[];
   activationCodes: { id: string; createdAt: string; expiresAt: string; usedAt: string | null; deviceId: string | null }[];
   usage: { day: string; sent: number }[];
+  waha: null | { baseUrl: string; session: string; apiKeyConfigured: boolean; updatedAt: string };
 }
 
 export interface AuditEntry { id: number; actor: string; action: string; target: string | null; details: unknown; createdAt: string }

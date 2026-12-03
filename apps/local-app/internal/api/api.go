@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -36,6 +37,7 @@ type Deps struct {
 	Version   string
 	DataDir   string
 	Edition   func() string
+	License   *license.Manager
 
 	InstanceSecret string
 	// OpenDashboard opens a fresh, signed-in dashboard tab (tray, 2nd launch).
@@ -84,7 +86,13 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 	authed.HandleFunc("POST /api/settings/port", d.changePort)
 	authed.HandleFunc("PUT /api/credentials/waha", d.putWAHAKey)
 	authed.HandleFunc("GET /api/license", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, d.licenseView(""))
+		st := d.License.State()
+		if r.URL.Query().Get("refresh") == "1" {
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			st, _ = d.License.Sync(ctx) // offline: last known state + syncError
+			cancel()
+		}
+		writeJSON(w, 200, st)
 	})
 	authed.HandleFunc("POST /api/license/activate", d.activateLicense)
 	authed.HandleFunc("POST /api/license/deactivate", d.deactivateLicense)
@@ -94,6 +102,9 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 		respond(w, list, err)
 	})
 	authed.HandleFunc("POST /api/campaigns", func(w http.ResponseWriter, r *http.Request) {
+		if !d.licensed(w) {
+			return
+		}
 		var c campaigns.Campaign
 		if !decode(w, r, &c) {
 			return
@@ -171,6 +182,7 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 type settingsView struct {
 	config.Settings
 	WAHAKeyConfigured bool   `json:"wahaApiKeyConfigured"`
+	WAHAManaged       bool   `json:"wahaManaged"`
 	ActiveHost        string `json:"activeHost"`
 	ActivePort        int    `json:"activePort"`
 	ActiveURL         string `json:"activeUrl"`
@@ -183,6 +195,7 @@ func (d *Deps) settingsView() settingsView {
 	return settingsView{
 		Settings:          d.Settings.Get(),
 		WAHAKeyConfigured: credentials.IsSet(credentials.WAHAAPIKey),
+		WAHAManaged:       d.License.WAHAManaged(),
 		ActiveHost:        d.Server.Host(),
 		ActivePort:        d.Server.Port(),
 		ActiveURL:         d.Server.URL(),
@@ -245,6 +258,7 @@ func (d *Deps) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := d.Settings.Get()
+	managed := d.License.WAHAManaged()
 	if in.PreferredPort != 0 && in.PreferredPort != old.PreferredPort {
 		writeErr(w, 400, "use POST /api/settings/port to change the port")
 		return
@@ -252,8 +266,13 @@ func (d *Deps) putSettings(w http.ResponseWriter, r *http.Request) {
 	next, err := d.Settings.Update(func(s *config.Settings) {
 		port := s.PreferredPort
 		host := s.Host
+		waha, session, cloud := s.WAHABaseURL, s.WAHASession, s.CloudURL
 		*s = in
 		s.PreferredPort, s.Host = port, host // host is not editable from the UI
+		s.CloudURL = cloud                   // changed only by license activation
+		if managed {                         // set by the WASync administrator
+			s.WAHABaseURL, s.WAHASession = waha, session
+		}
 	})
 	if err != nil {
 		writeErr(w, 400, err.Error())
@@ -310,6 +329,10 @@ func (d *Deps) changePort(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Deps) putWAHAKey(w http.ResponseWriter, r *http.Request) {
+	if d.License.WAHAManaged() {
+		writeErr(w, 403, "the WAHA connection is managed by your WASync administrator")
+		return
+	}
 	var in struct {
 		APIKey string `json:"apiKey"`
 	}
@@ -326,6 +349,9 @@ func (d *Deps) putWAHAKey(w http.ResponseWriter, r *http.Request) {
 func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
+		return
+	}
+	if a := r.PathValue("action"); (a == "start" || a == "resume") && !d.licensed(w) {
 		return
 	}
 	var err error
@@ -394,7 +420,7 @@ func (d *Deps) importContacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ConsentSource string               `json:"consentSource"`
+		ConsentSource string              `json:"consentSource"`
 		Contacts      []campaigns.Contact `json:"contacts"`
 	}
 	if !decode(w, r, &in) {
@@ -443,47 +469,37 @@ func (d *Deps) exit(w http.ResponseWriter, r *http.Request) {
 
 // ---- helpers ----
 
-type licenseView struct {
-	Edition       string `json:"edition"`
-	CloudURL      string `json:"cloudUrl"`
-	Activated     bool   `json:"activated"`
-	WorkspaceName string `json:"workspaceName,omitempty"`
-}
-
-func (d *Deps) licenseView(workspace string) licenseView {
-	return licenseView{
-		Edition:       d.Edition(),
-		CloudURL:      d.Settings.Get().CloudURL,
-		Activated:     credentials.IsSet(credentials.DeviceToken),
-		WorkspaceName: workspace,
+// licensed refuses campaign changes until this computer is activated (when a
+// license server is configured). The worker enforces quota per message anyway.
+func (d *Deps) licensed(w http.ResponseWriter) bool {
+	if d.License.State().NeedsActivation() {
+		writeJSON(w, 403, map[string]string{"code": "license_required", "error": "Activate WASync with your license key to create and send campaigns."})
+		return false
 	}
+	return true
 }
 
-// activateLicense exchanges a one-time code from the superadmin portal for a
-// device token. The token goes to the OS keychain; only the cloud URL is
-// written to settings.json.
+// activateLicense exchanges a license key from the superadmin portal for a
+// device token (kept in the OS keychain) and applies the plan and WAHA
+// connection that come with it.
 func (d *Deps) activateLicense(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CloudURL string `json:"cloudUrl"`
-		Code     string `json:"code"`
+		Key      string `json:"key"`
+		Code     string `json:"code"` // older name for key
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Code) == "" {
-		writeErr(w, 400, "enter the activation code")
-		return
+	if in.Key == "" {
+		in.Key = in.Code
 	}
-	if in.CloudURL == "" {
-		in.CloudURL = d.Settings.Get().CloudURL
-	}
-	base, err := license.ValidateCloudURL(in.CloudURL)
-	if err != nil {
-		writeErr(w, 400, err.Error())
+	if strings.TrimSpace(in.Key) == "" {
+		writeErr(w, 400, "enter your license key")
 		return
 	}
 	name, _ := os.Hostname()
-	act, err := license.Activate(r.Context(), base, in.Code, name, d.Version)
+	st, err := d.License.Activate(r.Context(), in.CloudURL, in.Key, name)
 	switch {
 	case errors.Is(err, license.ErrUnavailable):
 		writeErr(w, 502, "could not reach the license server: "+err.Error())
@@ -492,25 +508,19 @@ func (d *Deps) activateLicense(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if err := credentials.Set(credentials.DeviceToken, act.DeviceToken); err != nil {
-		writeErr(w, 500, "could not store device token in the OS credential store: "+err.Error())
-		return
-	}
-	if _, err := d.Settings.Update(func(s *config.Settings) { s.CloudURL = base }); err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, 200, d.licenseView(act.WorkspaceName))
+	d.Worker.Nudge()
+	writeJSON(w, 200, st)
 }
 
 // deactivateLicense forgets the device token. The device stays listed in the
 // portal until an operator revokes it.
 func (d *Deps) deactivateLicense(w http.ResponseWriter, r *http.Request) {
-	if err := credentials.Set(credentials.DeviceToken, ""); err != nil {
+	st, err := d.License.Deactivate()
+	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, d.licenseView(""))
+	writeJSON(w, 200, st)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

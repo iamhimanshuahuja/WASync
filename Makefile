@@ -1,7 +1,9 @@
 # WASync build entry points. Go and Node are only needed by developers;
 # end users get a single executable with the UI embedded.
 VERSION ?= 0.1.0-dev
-LDFLAGS := -s -w -X main.version=$(VERSION)
+# Commercial builds: make build CLOUD_URL=https://<project>.supabase.co/functions/v1
+CLOUD_URL ?=
+LDFLAGS := -s -w -X main.version=$(VERSION) -X github.com/iamhimanshuahuja/wasync/apps/local-app/internal/config.DefaultCloudURL=$(CLOUD_URL)
 LOCAL := apps/local-app
 
 .PHONY: ui build test test-go test-web test-supabase dev clean windows macos-arm64 macos-amd64

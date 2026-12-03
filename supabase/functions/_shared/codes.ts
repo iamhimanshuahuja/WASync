@@ -3,20 +3,24 @@
 // Crockford-style alphabet: no 0/O, 1/I/L, so codes survive being read aloud.
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
-// 15 random characters in three groups of five, e.g. "K7QMX-2RT9H-NCW4P" (~74 bits).
+// License key: "WASYNC-" + 25 random characters in five groups of five
+// (~124 bits), e.g. "WASYNC-K7QMX-2RT9H-NCW4P-8ZT3M-QH6VD".
 export function activationCode(): string {
   const limit = 256 - (256 % ALPHABET.length); // rejection sampling: no modulo bias
   let chars = "";
-  while (chars.length < 15) {
-    for (const b of crypto.getRandomValues(new Uint8Array(32))) {
-      if (b < limit && chars.length < 15) chars += ALPHABET[b % ALPHABET.length];
+  while (chars.length < 25) {
+    for (const b of crypto.getRandomValues(new Uint8Array(64))) {
+      if (b < limit && chars.length < 25) chars += ALPHABET[b % ALPHABET.length];
     }
   }
-  return chars.match(/.{5}/g)!.join("-");
+  return "WASYNC-" + chars.match(/.{5}/g)!.join("-");
 }
 
-// Codes are compared case- and dash-insensitively.
-export const normalizeCode = (c: string) => c.toUpperCase().replace(/[^0-9A-Z]/g, "");
+// Keys are compared case-, space- and dash-insensitively, with or without the prefix.
+export function normalizeCode(c: string) {
+  const s = c.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  return s.length === 31 && s.startsWith("WASYNC") ? s.slice(6) : s;
+}
 
 export function deviceToken(): string {
   const b = crypto.getRandomValues(new Uint8Array(32));

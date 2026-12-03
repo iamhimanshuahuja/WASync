@@ -36,6 +36,14 @@ type Settings struct {
 	RetentionDays int `json:"retentionDays"`
 }
 
+// DefaultCloudURL is the license server baked into commercial builds:
+//
+//	go build -ldflags "-X github.com/iamhimanshuahuja/wasync/apps/local-app/internal/config.DefaultCloudURL=https://<project>.supabase.co/functions/v1"
+//
+// Empty (open-source builds) means the community edition unless the user
+// enters a license server when activating.
+var DefaultCloudURL = ""
+
 func Defaults() Settings {
 	return Settings{
 		Host:                 DefaultHost,
@@ -47,8 +55,18 @@ func Defaults() Settings {
 		DesktopNotifications: true,
 		WAHABaseURL:          "http://127.0.0.1:3000",
 		WAHASession:          "default",
+		CloudURL:             DefaultCloudURL,
 		RetentionDays:        30,
 	}
+}
+
+// LicenseServer is the configured license server, falling back to the
+// build-time default.
+func (s Settings) LicenseServer() string {
+	if s.CloudURL != "" {
+		return s.CloudURL
+	}
+	return DefaultCloudURL
 }
 
 var ErrInvalidPort = errors.New("port must be between 1024 and 65535")

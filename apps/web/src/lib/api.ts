@@ -29,8 +29,8 @@ export interface Backend {
   saveSettings?(s: LocalSettings): Promise<SettingsView>;
   changePort?(port: number): Promise<{ url: string; activePort: number }>;
   setWahaKey?(apiKey: string): Promise<void>;
-  license?(): Promise<LicenseView>;
-  activateLicense?(cloudUrl: string, code: string): Promise<LicenseView>;
+  license?(refresh?: boolean): Promise<LicenseView>;
+  activateLicense?(key: string, cloudUrl?: string): Promise<LicenseView>;
   deactivateLicense?(): Promise<LicenseView>;
   exit?(force: boolean): Promise<void>;
 }
@@ -76,8 +76,8 @@ class LocalBackend implements Backend {
   saveSettings = (s: LocalSettings) => this.req<SettingsView>("PUT", "/api/settings", s);
   changePort = (port: number) => this.req<{ url: string; activePort: number }>("POST", "/api/settings/port", { port });
   setWahaKey = async (apiKey: string) => void (await this.req("PUT", "/api/credentials/waha", { apiKey }));
-  license = () => this.req<LicenseView>("GET", "/api/license");
-  activateLicense = (cloudUrl: string, code: string) => this.req<LicenseView>("POST", "/api/license/activate", { cloudUrl, code });
+  license = (refresh = false) => this.req<LicenseView>("GET", "/api/license" + (refresh ? "?refresh=1" : ""));
+  activateLicense = (key: string, cloudUrl = "") => this.req<LicenseView>("POST", "/api/license/activate", { key, cloudUrl });
   deactivateLicense = () => this.req<LicenseView>("POST", "/api/license/deactivate");
   exit = async (force: boolean) => void (await this.req("POST", "/api/app/exit", { force }));
 }

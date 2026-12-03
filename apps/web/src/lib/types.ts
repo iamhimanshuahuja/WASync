@@ -45,6 +45,7 @@ export interface LocalSettings {
 
 export interface SettingsView extends LocalSettings {
   wahaApiKeyConfigured: boolean;
+  wahaManaged: boolean;
   activeHost: string;
   activePort: number;
   activeUrl: string;
@@ -74,9 +75,29 @@ export interface Campaign {
 export interface ContactList { id: number; name: string; contactCount: number }
 export interface Template { id: number; name: string; body: string }
 
+export interface LicensePlan {
+  status: "active" | "expired";
+  planId: string;
+  planName: string;
+  quota: number;
+  used: number;
+  maxDevices: number;
+  periodStart: string;
+  periodEnd: string;
+  expiresAt: string;
+}
+
 export interface LicenseView {
   edition: "community" | "cloud";
   cloudUrl: string;
   activated: boolean;
+  revoked: boolean;
   workspaceName?: string;
+  deviceName?: string;
+  license: LicensePlan | null;
+  wahaManaged: boolean;
+  checkedAt: number;
+  syncError?: string;
 }
+
+export const needsActivation = (l: LicenseView) => l.edition === "cloud" && (!l.activated || l.revoked);

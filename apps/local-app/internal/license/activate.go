@@ -23,8 +23,8 @@ var (
 
 // Activation is the result of exchanging a one-time activation code.
 type Activation struct {
-	DeviceToken   string
-	WorkspaceName string
+	DeviceToken string
+	Config      DeviceConfig
 }
 
 // ValidateCloudURL accepts https URLs, and plain http only on loopback so the
@@ -81,9 +81,9 @@ func Activate(ctx context.Context, baseURL, code, deviceName, appVersion string)
 	}
 	defer resp.Body.Close()
 	var out struct {
-		DeviceToken   string `json:"deviceToken"`
-		WorkspaceName string `json:"workspaceName"`
-		Error         string `json:"error"`
+		DeviceConfig
+		DeviceToken string `json:"deviceToken"`
+		Error       string `json:"error"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	if resp.StatusCode >= 300 || out.DeviceToken == "" {
@@ -100,5 +100,5 @@ func Activate(ctx context.Context, baseURL, code, deviceName, appVersion string)
 		}
 		return Activation{}, fmt.Errorf("activation failed: HTTP %d %s", resp.StatusCode, out.Error)
 	}
-	return Activation{DeviceToken: out.DeviceToken, WorkspaceName: out.WorkspaceName}, nil
+	return Activation{DeviceToken: out.DeviceToken, Config: out.DeviceConfig}, nil
 }
