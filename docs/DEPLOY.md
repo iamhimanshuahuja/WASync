@@ -128,6 +128,12 @@ macOS builds need a Mac (`make macos-arm64`, `make macos-amd64`). Installer
 scripts are in `installers/`.
 
 Publish the file in `/admin` → **Downloads** (upload it or paste a link).
+
+To host the files on your own server instead, copy them to `/var/lib/wasync/downloads/`
+on the server (served at `https://app.example.com/downloads/<file>`), then paste that
+link in **Downloads**. For macOS, zip the app: `ditto -c -k --keepParent dist/macos/WASync.app WASync-mac.zip`.
+Unsigned builds show a warning on first open (Windows: *More info → Run anyway*;
+macOS: right-click → *Open*).
 Customers see it on the download page and in the invite message.
 
 ## Checklist
