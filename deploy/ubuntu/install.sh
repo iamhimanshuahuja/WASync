@@ -17,6 +17,7 @@ mv /opt/wasync/wasync-cloud.new /opt/wasync/wasync-cloud
 rm -rf /opt/wasync/web && mv /opt/wasync/web.new /opt/wasync/web
 install -m 644 "$HERE/wasync-cloud.service" /etc/systemd/system/wasync-cloud.service
 
+install -d -m 755 /var/lib/wasync /var/lib/wasync/downloads   # desktop installers, served at /downloads/
 install -d -m 750 /etc/wasync
 if [ ! -f /etc/wasync/wasync.env ]; then
   sed "s/^WASYNC_MEDIA_SECRET=.*/WASYNC_MEDIA_SECRET=$(openssl rand -hex 32)/" "$HERE/wasync.env.example" > /etc/wasync/wasync.env

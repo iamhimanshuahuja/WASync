@@ -1,5 +1,11 @@
 # /etc/caddy/Caddyfile: HTTPS for the WASync web app. Replace the domain.
 app.example.com {
 	encode zstd gzip
+	# Desktop installers for end users: copy files into /var/lib/wasync/downloads
+	# and share https://app.example.com/downloads/<file>.
+	handle_path /downloads/* {
+		root * /var/lib/wasync/downloads
+		file_server
+	}
 	reverse_proxy 127.0.0.1:8080
 }
