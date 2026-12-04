@@ -107,7 +107,6 @@ export function CampaignsPage() {
 
   // image + test
   const [image, setImage] = useState<Attachment | null>(null);
-  const [preview, setPreview] = useState("");
   const imgRef = useRef<HTMLInputElement>(null);
   const [testPhone, setTestPhone] = useState("");
   const [testMsg, setTestMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -118,7 +117,6 @@ export function CampaignsPage() {
     backend.templates().then(setTemplates).catch(() => {});
   };
   useEffect(reload, []);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   async function chooseFile(f: File | undefined) {
     if (!f) return;
@@ -171,7 +169,6 @@ export function CampaignsPage() {
     try {
       const a = await backend.uploadImage(f);
       setImage(a);
-      setPreview(URL.createObjectURL(f));
     } catch (e) {
       setMsg({ text: (e as Error).message, error: true });
     } finally {
@@ -179,7 +176,7 @@ export function CampaignsPage() {
       if (imgRef.current) imgRef.current.value = "";
     }
   }
-  const removeImage = () => { setImage(null); setPreview(""); };
+  const removeImage = () => setImage(null);
 
   async function sendTest() {
     setTestMsg(null);
@@ -353,7 +350,7 @@ export function CampaignsPage() {
             <input ref={imgRef} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={(e) => chooseImage(e.target.files?.[0])} aria-label="Image file" />
             {image ? (
               <div className="flex items-center gap-3">
-                <img src={preview || backend.attachmentUrl(image.id)} alt="" className="h-20 w-20 rounded-md border border-border object-cover" />
+                <img src={backend.attachmentUrl(image.id)} alt="" className="h-20 w-20 rounded-md border border-border object-cover" />
                 <div className="text-sm">
                   <div className="font-medium">{image.fileName}</div>
                   <div className="text-muted-foreground">{Math.ceil(image.size / 1024)} KB · the message is sent as the caption</div>
