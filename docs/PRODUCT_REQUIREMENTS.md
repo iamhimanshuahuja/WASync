@@ -12,7 +12,7 @@ It ships in two forms that share one UI:
 
 | | Desktop app (local) | Web app (cloud) |
 |---|---|---|
-| Runs on | Customer's Windows/macOS computer | Netlify + Supabase + cloud worker |
+| Runs on | Customer's Windows/macOS computer | Supabase + one server (cloud service, serves the web app) |
 | UI | Browser at `http://127.0.0.1:<port>` served by the app | Browser at the hosted URL |
 | Queue | Local Go worker + SQLite | Cloud worker + Postgres |
 | Works when computer is off | No | Yes |

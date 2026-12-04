@@ -51,7 +51,7 @@ Docs: [Requirements](docs/PRODUCT_REQUIREMENTS.md) · [Architecture](docs/ARCHIT
 
 ## Deploy
 
-Supabase, the cloud service, Netlify (optional), first admin and the desktop build: [docs/DEPLOY.md](docs/DEPLOY.md).
+Supabase, one Ubuntu server (systemd service + HTTPS), first admin and the desktop build: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Responsible use
 

@@ -1,0 +1,29 @@
+# WASync web app + cloud sender as a systemd service (Ubuntu).
+# Installed by deploy/ubuntu/install.sh to /etc/systemd/system/wasync-cloud.service
+[Unit]
+Description=WASync web app and cloud sender
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wasync
+Group=wasync
+EnvironmentFile=/etc/wasync/wasync.env
+Environment=WASYNC_ADDR=127.0.0.1:8080
+Environment=WASYNC_WEB_DIR=/opt/wasync/web
+ExecStart=/opt/wasync/wasync-cloud
+Restart=always
+RestartSec=3
+# Hardening: the service needs nothing but the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

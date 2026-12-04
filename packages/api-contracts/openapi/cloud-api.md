@@ -25,7 +25,7 @@ Worker states are the desktop ones (`idle`, `processing`, `paused`,
 `waha_disconnected`, `license_expired`, `quota_exhausted`, `error`).
 
 CORS is allowed only for origins in `WASYNC_ALLOWED_ORIGINS`; serving the web
-app from the same origin (`WASYNC_WEB_DIR`, or a Netlify `/api/*` proxy) needs none.
+app from the same origin (`WASYNC_WEB_DIR`) needs none.
 
 ## Plan access: desktop only, or desktop + web app
 

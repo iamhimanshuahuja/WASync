@@ -46,7 +46,7 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [x] Devices: one-time activation codes, rename, revoke; usage chart; audit log
 - [x] Service-role edge function (`supabase/functions/admin`) that always writes `audit_log`
 - [x] Application versions management (Downloads page)
-- [ ] Hosted deployment (Netlify + `ADMIN_ALLOWED_ORIGINS`) and MFA for operators
+- [ ] Hosted deployment (Supabase + Ubuntu server, docs/DEPLOY.md) and MFA for operators
 
 ## Phase 5 – Open-source release (if chosen)
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // One UI, two targets:
 //   --mode desktop -> embedded into the Go binary (apps/local-app/internal/webui/dist/app)
-//   --mode cloud -> Netlify web app (dist/)
+//   --mode cloud -> web app (dist/), served by the cloud service (apps/cloud-worker)
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
