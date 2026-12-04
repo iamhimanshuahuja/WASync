@@ -1,4 +1,4 @@
-/* Shared shadcn/ui-style design tokens for apps/web and apps/superadmin.
+/* Shared shadcn/ui-style design tokens for apps/web.
    Import after "tailwindcss". */
 :root {
   --background: oklch(0.985 0.002 160);

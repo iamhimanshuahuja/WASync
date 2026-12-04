@@ -4,11 +4,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wasy
 import { Input, Label, Textarea } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
 import { Badge } from "@wasync/ui/badge";
-import { call } from "@/lib/api";
-import { supabase } from "@/lib/supabase";
-import { fmtDate } from "@/lib/format";
-import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/components/kit";
-import { type AppVersion, type Platform, PLATFORMS, emailShare, fmtSize, inviteText, latestByPlatform, listVersions, platformLabel, whatsappShare } from "@/lib/share";
+import { call, downloadUrl, uploadDownload } from "@/admin/api";
+import { fmtDate } from "@/admin/format";
+import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/admin/kit";
+import { type AppVersion, type Platform, PLATFORMS, emailShare, fmtSize, inviteText, latestByPlatform, listVersions, platformLabel, whatsappShare } from "@/admin/share";
 
 function CopyButton({ text, label = "Copy link" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -79,15 +78,14 @@ export function DownloadsPage() {
         setUploading(true);
         try {
           storagePath = `${f.platform}/${f.version.trim()}/${file.name.replace(/[^\w.\-]+/g, "_")}`;
-          const { error } = await supabase.storage.from("downloads").upload(storagePath, file, { upsert: true, contentType: file.type || "application/octet-stream" });
-          if (error) throw new Error(`Upload failed: ${error.message}`);
+          await uploadDownload(storagePath, file);
         } finally {
           setUploading(false);
         }
       }
       await call("save_version", {
         version: f.version.trim(), platform: f.platform, channel: f.channel, notes: f.notes,
-        storagePath, downloadUrl: storagePath ? supabase.storage.from("downloads").getPublicUrl(storagePath).data.publicUrl : f.url.trim(), fileName: file?.name ?? "", sizeBytes: file?.size ?? null,
+        storagePath, downloadUrl: storagePath ? downloadUrl(storagePath) : f.url.trim(), fileName: file?.name ?? "", sizeBytes: file?.size ?? null,
       });
     }, `Published ${platformLabel(f.platform)} v${f.version}.`);
     if (ok) {

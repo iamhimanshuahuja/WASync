@@ -2,8 +2,8 @@
 // the desktop bundle carries no cloud SDK. The session is kept in
 // localStorage like supabase-js does; no campaign state is ever kept here.
 
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? "").replace(/\/$/, "");
-const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? "";
+export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? "").replace(/\/$/, "");
+export const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? "";
 export const API_URL = (import.meta.env.VITE_CLOUD_API_URL ?? "").replace(/\/$/, "");
 
 const SESSION_KEY = "wasync.session";
@@ -133,7 +133,7 @@ export function chooseWorkspace(id: string) {
   localStorage.setItem(WS_KEY, id);
 }
 
-export async function me(): Promise<{ user: { id: string; email: string }; workspaces: CloudWorkspace[] }> {
+export async function me(): Promise<{ user: { id: string; email: string }; workspaces: CloudWorkspace[]; superadmin?: boolean }> {
   const res = await fetch(`${API_URL}/api/me`, { headers: { Authorization: `Bearer ${await token()}` } });
   if (res.status === 401) {
     sessionExpired();

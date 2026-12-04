@@ -18,7 +18,7 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [ ] WAHA webhook/ack polling → `delivery_events` (delivered/read)
 - [x] Image attachments (JPEG/PNG/WebP ≤ 5 MB) via WAHA `sendImage`, message as caption; "Send test message" before starting
 - [ ] Document attachments via WAHA `sendFile` (images and files may need WAHA Plus depending on the engine)
-- [x] Device activation with a one-time code from the superadmin portal → device token in keychain (Server settings → License)
+- [x] Device activation with a one-time code from the admin area → device token in keychain (Server settings → License)
 - [ ] Optional: activate by signing in with Supabase in the browser instead of a code
 - [x] Downloads page in the portal: publish builds per platform, share links (copy, WhatsApp, email), invite message with key
 - [x] Step-by-step campaign flow (recipients → message with live preview → review, test, start) and live progress
@@ -34,11 +34,11 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [x] One-time WhatsApp setup in both apps: own WAHA session per workspace, QR code to link the phone, sending waits until linked
 - [x] Two kinds of customers, set per plan: Desktop only, or Desktop + Web app (`plans.features.web_app`, enforced by the cloud API and `reserve_quota_ws`)
 - [x] Docker image (web app + API + sender) and `deploy/cloud` Compose with Caddy HTTPS
-- [ ] Deploy: Supabase project, server/domain, superadmin portal hosting
+- [ ] Deploy: Supabase project, server/domain (one web app for customers and admins)
 - [ ] Optional cloud sync of desktop data with explicit consent
 - [ ] Delivery/read receipts via WAHA webhooks for cloud campaigns
 
-## Phase 4 – Superadmin portal (commercial)
+## Phase 4 – Admin area (commercial; `/admin` in the web app, superadmins only)
 
 - [x] Operator sign-in (Supabase Auth, `superadmins` only)
 - [x] Users (create, password reset, block, superadmin role), workspaces and members

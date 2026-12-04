@@ -6,7 +6,7 @@ WASync is private and all rights reserved until a license is chosen. The code is
 |---|---|
 | `apps/local-app` | `apps/web` cloud adapter + hosting |
 | `apps/web` (desktop target) | `apps/cloud-worker` |
-| `packages/*` | `apps/superadmin` |
+| `packages/*` | `apps/web/src/admin` (admin area) |
 | | `supabase/` |
 
 Rule: commercial code may import open-core code, never the reverse. The local app runs fully without a cloud account (Community edition).

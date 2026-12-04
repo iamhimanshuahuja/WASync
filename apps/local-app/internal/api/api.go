@@ -673,7 +673,7 @@ func (d *Deps) licensed(w http.ResponseWriter) bool {
 	return true
 }
 
-// activateLicense exchanges a license key from the superadmin portal for a
+// activateLicense exchanges a license key from the web app's admin area for a
 // device token (kept in the OS keychain) and applies the plan and WAHA
 // connection that come with it.
 func (d *Deps) activateLicense(w http.ResponseWriter, r *http.Request) {

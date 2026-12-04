@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
-import { call, type Plan } from "@/lib/api";
-import { fmtNum } from "@/lib/format";
-import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/components/kit";
+import { call, type Plan } from "@/admin/api";
+import { fmtNum } from "@/admin/format";
+import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/admin/kit";
 import { Badge } from "@wasync/ui/badge";
 
 const empty = { id: "", name: "", monthlyQuota: "", maxDevices: "1", access: "desktop" };

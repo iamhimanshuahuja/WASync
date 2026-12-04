@@ -30,17 +30,18 @@ cd apps/local-app && go run ./cmd/wasync      # starts tray + opens browser
 
 Tests: `make test` (Go + TypeScript), `make test-supabase` (needs Postgres).
 
-### End to end with a local control plane (licensing + superadmin portal)
+### End to end with a local control plane (licensing + admin area)
 
 Needs Docker and the Supabase CLI.
 
 ```bash
 scripts/dev-supabase.sh               # local Supabase, plans, superadmin login admin@wasync.local / wasync-admin-123
 supabase functions serve              # leave running
-npm run dev -w apps/superadmin        # portal: http://127.0.0.1:5174
+npm run dev:cloud -w apps/web         # web app; sign in as the superadmin and open /admin
+                                      # (needs the cloud service on :8080, see apps/cloud-worker/README.md)
 ```
 
-In the portal: create a user and a workspace, assign a license, set the WAHA connection, generate a license key.
+In the web app's admin area: create a user and a workspace, assign a license, set the WAHA connection, generate a license key.
 Start the desktop app with the local license server (`"cloudUrl": "http://127.0.0.1:54321/functions/v1"` in its
 `settings.json`, or `make build CLOUD_URL=...`); it asks for the key in a popup and then shows the plan.
 

@@ -310,7 +310,13 @@ func (d *Deps) validMedia(ws, tok string) bool {
 
 func (d *Deps) me(w http.ResponseWriter, r *http.Request) {
 	list, err := d.Store.Workspaces(r.Context(), user(r).ID)
-	respond(w, 200, map[string]any{"user": user(r), "workspaces": list}, err)
+	if err != nil {
+		respond(w, 0, nil, err)
+		return
+	}
+	// Superadmins also get the admin area (/admin) of the web app.
+	admin, err := d.Store.IsSuperadmin(r.Context(), user(r).ID)
+	respond(w, 200, map[string]any{"user": user(r), "workspaces": list, "superadmin": admin}, err)
 }
 
 func (d *Deps) status(w http.ResponseWriter, r *http.Request) {

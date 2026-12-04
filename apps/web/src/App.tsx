@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play, MessageCircle } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play, MessageCircle, ShieldCheck, Loader2 } from "lucide-react";
 import { backend, ApiError } from "@/lib/api";
 import { navigate, usePath } from "@/lib/router";
 import { needsActivation, type LicenseView, type WorkerStatus } from "@/lib/types";
@@ -27,11 +27,33 @@ const nav = [
   { path: "/about", label: "About", icon: Info },
 ];
 
+// The admin area exists only in the web app, for superadmins. Lazy, so the
+// desktop build (where this branch is dead code) never includes it.
+const AdminApp = __WASYNC_TARGET__ === "cloud" ? lazy(() => import("@/admin/AdminApp")) : null;
+
+type WorkspaceContext = CloudContext & { workspace: NonNullable<CloudContext["workspace"]> };
+
 export function App() {
-  return __WASYNC_TARGET__ === "cloud" ? <CloudGate>{(c) => <Main cloud={c} />}</CloudGate> : <Main />;
+  return __WASYNC_TARGET__ === "cloud" ? <CloudGate>{(c) => <CloudApp c={c} />}</CloudGate> : <Main />;
 }
 
-function Main({ cloud }: { cloud?: CloudContext }) {
+// One web app for everyone: customers get their campaigns; superadmins also
+// get /admin (and only /admin when they have no workspace of their own).
+function CloudApp({ c }: { c: CloudContext }) {
+  const path = usePath();
+  if (c.superadmin && AdminApp && (!c.workspace || path === "/admin" || path.startsWith("/admin/"))) {
+    return (
+      <Suspense fallback={<div className="grid min-h-screen place-items-center text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
+        <AdminApp email={c.email} hasWorkspace={!!c.workspace} signOut={c.signOut} />
+      </Suspense>
+    );
+  }
+  if (!c.workspace) return null; // CloudGate only allows this for superadmins
+  if (path === "/admin" || path.startsWith("/admin/")) history.replaceState(null, "", "/");
+  return <Main cloud={c as WorkspaceContext} />;
+}
+
+function Main({ cloud }: { cloud?: WorkspaceContext }) {
   const path = usePath();
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -90,6 +112,12 @@ function Main({ cloud }: { cloud?: CloudContext }) {
               <n.icon className="h-4 w-4" /> {n.label}
             </a>
           ))}
+          {cloud?.superadmin && (
+            <a href="/admin" onClick={(e) => { e.preventDefault(); navigate("/admin"); }}
+              className="mt-2 flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm hover:bg-muted">
+              <ShieldCheck className="h-4 w-4 text-primary" /> Admin
+            </a>
+          )}
         </nav>
         {cloud && <WorkspaceMenu ctx={cloud} />}
       </aside>

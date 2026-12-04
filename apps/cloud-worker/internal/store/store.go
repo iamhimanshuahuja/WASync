@@ -66,6 +66,13 @@ type Workspace struct {
 }
 
 // Workspaces lists the workspaces a user belongs to, with license summary.
+// IsSuperadmin reports whether the user operates WASync (public.superadmins).
+func (s *Store) IsSuperadmin(ctx context.Context, userID string) (bool, error) {
+	var ok bool
+	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM superadmins WHERE user_id=$1)`, userID).Scan(&ok)
+	return ok, err
+}
+
 func (s *Store) Workspaces(ctx context.Context, userID string) ([]Workspace, error) {
 	rows, err := s.DB.Query(ctx, `SELECT w.id::text, w.name, m.role,
 		l.status, p.name, license_quota(l.id), l.expires_at,

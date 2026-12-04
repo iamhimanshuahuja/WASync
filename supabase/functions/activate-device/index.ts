@@ -1,6 +1,6 @@
 // POST { code, name, platform, appVersion } -> { deviceToken, workspaceName, license, waha }
 // Called by the desktop app (no user session). The one-time code was issued
-// by an operator in the superadmin portal. The device token is returned once
+// by an operator in the admin area of the web app. The device token is returned once
 // and only its hash is stored.
 import { admin, json, sha256 } from "../_shared/device.ts";
 import { deviceToken, normalizeCode } from "../_shared/codes.ts";

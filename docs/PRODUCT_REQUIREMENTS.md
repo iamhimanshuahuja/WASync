@@ -19,14 +19,14 @@ It ships in two forms that share one UI:
 | Customer data | Stays on the computer by default | In the cloud workspace |
 | Tier | Community (open-source candidate) + paid licensing | Paid |
 
-**Every function must be manageable from the web app too.** The web app is the paid, more expansive tier: it adds cloud campaigns, team access, multi-device management and the superadmin portal. The desktop app must not have a feature the web app can't expose.
+**Every function must be manageable from the web app too.** The web app is the paid, more expansive tier: it adds cloud campaigns, team access, multi-device management and, for WASync operators, the admin area (`/admin` in the same web app). The desktop app must not have a feature the web app can't expose.
 
 ## 2. Open-core intent
 
 The owner is considering open-sourcing WASync. Design for it now:
 
 - `apps/local-app`, `apps/web` (local target) and `packages/*` must build and run with **no cloud account** (community edition: no quota, no license check).
-- Cloud pieces (`apps/web` cloud target, `apps/superadmin`, `apps/cloud-worker`, `supabase/`) are the commercial layer and depend on the open core, never the reverse.
+- Cloud pieces (`apps/web` cloud target including its admin area, `apps/cloud-worker`, `supabase/`) are the commercial layer and depend on the open core, never the reverse.
 - No secrets, customer names or internal URLs in the repo.
 - The license file is **not chosen yet** (see `docs/OPEN_SOURCE.md`). Until it is, the repo stays private and "all rights reserved".
 

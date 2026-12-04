@@ -1,4 +1,4 @@
-// Superadmin API for the operator portal (apps/superadmin).
+// Superadmin API for the admin area of the web app (apps/web/src/admin, /admin).
 //
 // POST { action, ...params } with the operator's Supabase session JWT.
 // Every call checks that the caller is in public.superadmins. Writes use the
@@ -10,8 +10,8 @@ type Db = ReturnType<typeof admin>;
 type Params = Record<string, unknown>;
 type Ctx = { db: Db; actor: string; p: Params };
 
-// The portal runs on its own origin and sends a bearer token (no cookies), so
-// CORS is needed. Restrict it with ADMIN_ALLOWED_ORIGINS (comma-separated).
+// The web app (admin area, /admin) runs on its own origin and sends a bearer
+// token (no cookies), so CORS is needed. Restrict it with ADMIN_ALLOWED_ORIGINS (comma-separated).
 function cors(req: Request): Record<string, string> {
   const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const origin = req.headers.get("Origin") ?? "";

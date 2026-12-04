@@ -1,7 +1,7 @@
 # @wasync/ui
 
 Shared shadcn-style components (`button`, `card`, `badge`, `input`, `switch`), `cn()` and the design tokens,
-used by `apps/web` and `apps/superadmin`. Shipped as source: each app's Vite build compiles it.
+used by `apps/web` (desktop and web app, admin area included). Shipped as source: each app's Vite build compiles it.
 
 ```ts
 import { Button } from "@wasync/ui/button";

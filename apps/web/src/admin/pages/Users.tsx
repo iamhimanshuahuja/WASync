@@ -4,10 +4,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
 import { Badge } from "@wasync/ui/badge";
-import { call, type User } from "@/lib/api";
+import { call, type User } from "@/admin/api";
 import { navigate } from "@/lib/router";
-import { fmtDate, fmtDateTime } from "@/lib/format";
-import { ErrorText, Notice, PageHeader, Table, Td, Th, useAction, useLoad } from "@/components/kit";
+import { fmtDate, fmtDateTime } from "@/admin/format";
+import { ErrorText, Notice, PageHeader, Table, Td, Th, useAction, useLoad } from "@/admin/kit";
 
 export function UsersPage() {
   const { data, error, reload } = useLoad(() => call<User[]>("list_users"));
@@ -64,7 +64,7 @@ export function UsersPage() {
                     <div className="flex flex-wrap gap-1">
                       {u.workspaces.length === 0 && <span className="text-muted-foreground">–</span>}
                       {u.workspaces.map((w) => (
-                        <a key={w.id} href={`/workspaces/${w.id}`} onClick={(e) => { e.preventDefault(); navigate(`/workspaces/${w.id}`); }}>
+                        <a key={w.id} href={`/admin/workspaces/${w.id}`} onClick={(e) => { e.preventDefault(); navigate(`/admin/workspaces/${w.id}`); }}>
                           <Badge className="hover:bg-border">{w.name} · {w.role}</Badge>
                         </a>
                       ))}

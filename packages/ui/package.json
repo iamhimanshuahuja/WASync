@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Shared shadcn-style React components and design tokens for apps/web and apps/superadmin (source, compiled by each app's Vite build).",
+  "description": "Shared shadcn-style React components and design tokens for apps/web (source, compiled by each app's Vite build).",
   "exports": {
     "./tokens.css": "./src/tokens.css",
     "./utils": "./src/utils.ts",

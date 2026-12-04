@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Copy, KeyRound, Plus, RefreshCw, Plug, Mail } from "lucide-react";
-import { emailShare, inviteText, latestByPlatform, listVersions, type AppVersion } from "@/lib/share";
+import { emailShare, inviteText, latestByPlatform, listVersions, type AppVersion } from "@/admin/share";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
 import { Badge } from "@wasync/ui/badge";
-import { call, type License, type Plan, type Workspace } from "@/lib/api";
+import { call, type License, type Plan, type Workspace } from "@/admin/api";
 import { navigate } from "@/lib/router";
-import { addMonths, fmtDate, fmtDateTime, fmtNum, fromDateInput, toDateInput } from "@/lib/format";
-import { ErrorText, Notice, Select, Table, Td, Th, useAction, useLoad } from "@/components/kit";
+import { addMonths, fmtDate, fmtDateTime, fmtNum, fromDateInput, toDateInput } from "@/admin/format";
+import { ErrorText, Notice, Select, Table, Td, Th, useAction, useLoad } from "@/admin/kit";
 
 export const licenseTone = (status: string, expiresAt: string): "danger" | "success" | "warning" | "default" =>
   status === "active" ? (new Date(expiresAt) < new Date() ? "danger" : "success") : status === "suspended" ? "warning" : "default";
@@ -27,14 +27,14 @@ export function WorkspacePage({ id }: { id: string }) {
   };
   const remove = async () => {
     if (prompt(`This deletes the workspace, its licenses, devices and usage. Type the workspace name to confirm:`) !== ws.name) return;
-    if (await act.run(() => call("delete_workspace", { workspaceId: id }))) navigate("/workspaces");
+    if (await act.run(() => call("delete_workspace", { workspaceId: id }))) navigate("/admin/workspaces");
   };
   const active = ws.licenses.find((l) => l.status === "active");
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Button variant="ghost" size="sm" onClick={() => navigate("/workspaces")}><ArrowLeft className="h-4 w-4" /> Workspaces</Button>
+        <Button variant="ghost" size="sm" onClick={() => navigate("/admin/workspaces")}><ArrowLeft className="h-4 w-4" /> Workspaces</Button>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold">{ws.name}</h1>

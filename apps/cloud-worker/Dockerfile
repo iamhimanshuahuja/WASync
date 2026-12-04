@@ -7,7 +7,6 @@ FROM node:22-alpine AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
-COPY apps/superadmin/package.json apps/superadmin/
 COPY packages ./packages
 RUN npm ci
 COPY apps/web apps/web

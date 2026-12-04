@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@wasync/ui/card";
-import { call, type AuditEntry } from "@/lib/api";
-import { fmtDateTime } from "@/lib/format";
-import { ErrorText, PageHeader, Table, Td, Th, useLoad } from "@/components/kit";
+import { call, type AuditEntry } from "@/admin/api";
+import { fmtDateTime } from "@/admin/format";
+import { ErrorText, PageHeader, Table, Td, Th, useLoad } from "@/admin/kit";
 
 export function AuditPage() {
   const { data, error } = useLoad(() => call<AuditEntry[]>("audit_log", { limit: 300 }));

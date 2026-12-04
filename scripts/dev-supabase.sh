@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Local control plane for end-to-end testing:
 #   1. starts local Supabase (Docker) with migrations + supabase/seed.sql
-#   2. creates a superadmin login for the operator portal
-#   3. writes apps/superadmin/.env.local
-# Then run `supabase functions serve` and `npm run dev -w apps/superadmin`.
+#   2. creates a superadmin login (the admin area of the web app, /admin)
+#   3. writes apps/web/.env.cloud.local
+# Then run `supabase functions serve`, the cloud service and the web app (see MSG below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ADMIN_EMAIL=${ADMIN_EMAIL:-admin@wasync.local}
@@ -23,7 +23,7 @@ fi
 curl -fsS -o /dev/null "$API_URL/rest/v1/superadmins?on_conflict=user_id" "${auth[@]}" \
   -H "Prefer: resolution=ignore-duplicates" -d "{\"user_id\":\"$id\"}"
 
-printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' "$API_URL" "$ANON_KEY" > apps/superadmin/.env.local
+printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' "$API_URL" "$ANON_KEY" > apps/web/.env.cloud.local
 
 cat <<MSG
 Local control plane ready.
@@ -32,5 +32,7 @@ Local control plane ready.
   Desktop cloud URL:  $API_URL/functions/v1
 Next:
   supabase functions serve            # admin, activate-device, reserve/settle-quota
-  npm run dev -w apps/superadmin      # operator portal on http://127.0.0.1:5174
+  # cloud service + web app (customers and admins), see apps/cloud-worker/README.md:
+  #   DATABASE_URL=... SUPABASE_URL=$API_URL SUPABASE_ANON_KEY=... go run ./apps/cloud-worker/cmd/wasync-cloud
+  npm run dev:cloud -w apps/web       # http://127.0.0.1:5173, admin area at /admin
 MSG

@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@wasync/ui/card";
-import { call, type Overview } from "@/lib/api";
-import { fmtNum } from "@/lib/format";
-import { ErrorText, PageHeader, useLoad } from "@/components/kit";
+import { call, type Overview } from "@/admin/api";
+import { fmtNum } from "@/admin/format";
+import { ErrorText, PageHeader, useLoad } from "@/admin/kit";
 
 export function OverviewPage() {
   const { data, error } = useLoad(() => call<Overview>("overview"));

@@ -4,11 +4,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
 import { Badge } from "@wasync/ui/badge";
-import { call, type User, type WorkspaceRow } from "@/lib/api";
+import { call, type User, type WorkspaceRow } from "@/admin/api";
 import { navigate } from "@/lib/router";
-import { fmtDate, fmtNum } from "@/lib/format";
-import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/components/kit";
-import { licenseTone } from "@/pages/Workspace";
+import { fmtDate, fmtNum } from "@/admin/format";
+import { ErrorText, Notice, PageHeader, Select, Table, Td, Th, useAction, useLoad } from "@/admin/kit";
+import { licenseTone } from "@/admin/pages/Workspace";
 
 export function WorkspacesPage() {
   const { data, error, reload } = useLoad(() => call<WorkspaceRow[]>("list_workspaces"));
@@ -22,7 +22,7 @@ export function WorkspacesPage() {
     e.preventDefault();
     let id = "";
     if (await run(async () => { id = (await call<{ id: string }>("create_workspace", { name, ownerId })).id; })) {
-      navigate(`/workspaces/${id}`);
+      navigate(`/admin/workspaces/${id}`);
     }
   };
 
@@ -57,7 +57,7 @@ export function WorkspacesPage() {
             <thead><tr><Th>Workspace</Th><Th>Owner</Th><Th>Plan</Th><Th>License</Th><Th>Quota used</Th><Th>Devices</Th><Th>Expires</Th></tr></thead>
             <tbody>
               {(data ?? []).map((w) => (
-                <tr key={w.id} className="cursor-pointer hover:bg-muted/60" onClick={() => navigate(`/workspaces/${w.id}`)}>
+                <tr key={w.id} className="cursor-pointer hover:bg-muted/60" onClick={() => navigate(`/admin/workspaces/${w.id}`)}>
                   <Td className="font-medium">{w.name}</Td>
                   <Td>{w.ownerEmail ?? "–"}</Td>
                   <Td>{w.license?.planName ?? "–"}</Td>

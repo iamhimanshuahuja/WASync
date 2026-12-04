@@ -126,6 +126,14 @@ func TestCloudAPI(t *testing.T) {
 	if code != 200 || len(me["workspaces"].([]any)) != 1 {
 		t.Fatalf("me %d %v", code, me)
 	}
+	if me["superadmin"] != false {
+		t.Fatalf("superadmin flag %v", me["superadmin"])
+	}
+	pool.Exec(context.Background(), `INSERT INTO superadmins(user_id) VALUES ($1)`, uid)
+	if _, me2, _ := noWS.do("GET", "/api/me", nil); me2["superadmin"] != true {
+		t.Fatalf("superadmin flag after grant %v", me2["superadmin"])
+	}
+	pool.Exec(context.Background(), `DELETE FROM superadmins WHERE user_id=$1`, uid)
 	w0 := me["workspaces"].([]any)[0].(map[string]any)
 	if w0["id"] != ws || w0["license"].(map[string]any)["quota"].(float64) != 50 {
 		t.Fatalf("workspace %v", w0)

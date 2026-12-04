@@ -88,8 +88,11 @@ function NewPassword({ onDone }: { onDone: () => void }) {
 
 export interface CloudContext {
   email: string;
+  /** WASync operator: also sees the admin area (/admin). */
+  superadmin: boolean;
   workspaces: cloud.CloudWorkspace[];
-  workspace: cloud.CloudWorkspace;
+  /** null only for a superadmin with no web-app workspace of their own. */
+  workspace: cloud.CloudWorkspace | null;
   switchTo: (id: string) => void;
   signOut: () => void;
 }
@@ -108,7 +111,7 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
     cloud.me().then((d) => {
       setData(d);
       const ids = d.workspaces.filter((w) => w.webApp).map((w) => w.id);
-      if (!ids.length) return;
+      if (!ids.length) { if (d.superadmin) setReady("none"); return; }
       const pick = ids.includes(cloud.currentWorkspace()) ? cloud.currentWorkspace() : ids[0];
       cloud.chooseWorkspace(pick);
       // Load the status once before rendering so image links have their token.
@@ -125,13 +128,13 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
       </Shell>
     );
   }
-  if (data && data.workspaces.length && !data.workspaces.some((w) => w.webApp)) {
+  if (data && !data.superadmin && data.workspaces.length && !data.workspaces.some((w) => w.webApp)) {
     return <DesktopOnly email={data.user.email} names={data.workspaces.map((w) => w.name)} />;
   }
-  if (!data || (data.workspaces.length && !ready)) {
+  if (!data || ((data.workspaces.length || data.superadmin) && !ready)) {
     return <div className="grid min-h-screen place-items-center text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   }
-  if (!data.workspaces.length) {
+  if (!data.workspaces.length && !data.superadmin) {
     return (
       <Shell title="No workspace yet" sub={`${data.user.email} isn't part of a WASync workspace. Ask your WASync administrator to add you.`}>
         <Button variant="outline" onClick={() => cloud.signOut()}><LogOut className="h-4 w-4" /> Sign out</Button>
@@ -139,9 +142,10 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
     );
   }
   const usable = data.workspaces.filter((w) => w.webApp);
-  const workspace = usable.find((w) => w.id === ready) ?? usable[0];
+  const workspace = usable.find((w) => w.id === ready) ?? usable[0] ?? null;
   return children({
     email: data.user.email,
+    superadmin: !!data.superadmin,
     workspaces: usable,
     workspace,
     switchTo: (id) => { cloud.chooseWorkspace(id); location.assign("/"); },
@@ -168,7 +172,7 @@ function DesktopOnly({ email, names }: { email: string; names: string[] }) {
   );
 }
 
-export function WorkspaceMenu({ ctx }: { ctx: CloudContext }) {
+export function WorkspaceMenu({ ctx }: { ctx: CloudContext & { workspace: cloud.CloudWorkspace } }) {
   return (
     <div className="mt-6 grid gap-2 border-t border-border pt-4 text-sm">
       {ctx.workspaces.length > 1 ? (

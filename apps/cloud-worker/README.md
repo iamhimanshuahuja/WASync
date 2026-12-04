@@ -17,7 +17,7 @@ One Go binary that serves the **WASync web app** and its API, and sends
   `unknown` and is never resent. Quota is shared with the workspace's desktop
   devices (`reserve_quota_ws` / `settle_quota_ws`).
 - **WhatsApp**: the workspace's WAHA connection set by an operator in the
-  superadmin portal (`workspace_waha`).
+  admin area of the web app (`workspace_waha`).
 - **Reuses** `apps/local-app/pkg/{waha,importer,message}`; nothing from the
   desktop app depends on this directory (open-core boundary).
 

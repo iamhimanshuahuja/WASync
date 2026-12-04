@@ -1,24 +1,39 @@
-import { FunctionsHttpError } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
+// Admin area of the web app (superadmins only). Talks to the `admin` edge
+// function with the same sign-in as the rest of the web app; that function
+// re-checks the superadmin role on every call. Cloud target only.
+import * as cloud from "@/lib/cloud";
 
 export class AdminError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+async function headers(extra: Record<string, string> = {}) {
+  return { apikey: cloud.ANON_KEY, Authorization: `Bearer ${await cloud.token()}`, ...extra };
+}
+
 // Calls one action of the `admin` edge function.
 export async function call<T = { ok: true }>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("admin", { body: { action, ...params } });
-  if (error) {
-    if (error instanceof FunctionsHttpError) {
-      const res = error.context as Response;
-      let msg = res.statusText;
-      try { msg = (await res.json()).error ?? msg; } catch { /* not JSON */ }
-      throw new AdminError(res.status, msg);
-    }
-    throw new AdminError(0, error.message);
+  let res: Response;
+  try {
+    res = await fetch(`${cloud.SUPABASE_URL}/functions/v1/admin`, {
+      method: "POST", headers: await headers({ "Content-Type": "application/json" }), body: JSON.stringify({ action, ...params }),
+    });
+  } catch (e) {
+    throw new AdminError(0, (e as Error).message);
   }
-  return data as T;
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new AdminError(res.status, body?.error ?? res.statusText);
+  return body as T;
 }
+
+// Installer uploads go to the public `downloads` storage bucket.
+export async function uploadDownload(path: string, file: File) {
+  const res = await fetch(`${cloud.SUPABASE_URL}/storage/v1/object/downloads/${path}`, {
+    method: "POST", headers: await headers({ "x-upsert": "true", "Content-Type": file.type || "application/octet-stream" }), body: file,
+  });
+  if (!res.ok) throw new Error(`Upload failed: ${(await res.json().catch(() => null))?.message ?? res.statusText}`);
+}
+export const downloadUrl = (path: string) => `${cloud.SUPABASE_URL}/storage/v1/object/public/downloads/${path}`;
 
 export interface Overview { users: number; workspaces: number; activeLicenses: number; activeDevices: number; sentThisMonth: number }
 
