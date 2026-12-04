@@ -66,3 +66,17 @@ begin
   raise notice 'ALL CLOUD RLS TESTS PASSED';
 end $$;
 reset role;
+
+-- WhatsApp session per workspace: named after the workspace, 'default' never used.
+update auth.users set email = 'Ravi.Kumar@shop.in' where id = '00000000-0000-0000-0000-0000000000c2';
+update workspaces set name = '  !!! ' where id = '10000000-0000-0000-0000-0000000000c2';
+insert into workspace_waha (workspace_id, base_url, session) values
+  ('10000000-0000-0000-0000-0000000000c1', 'http://waha:3000', 'default');
+do $$
+begin
+  assert workspace_waha_session('10000000-0000-0000-0000-0000000000c1') = 'wasync-cloud-a-100000', 'named after workspace, got ' || workspace_waha_session('10000000-0000-0000-0000-0000000000c1');
+  assert workspace_waha_session('10000000-0000-0000-0000-0000000000c2') = 'wasync-ravi-kumar-100000', 'falls back to email, got ' || workspace_waha_session('10000000-0000-0000-0000-0000000000c2');
+  update workspace_waha set session = 'pinned' where workspace_id = '10000000-0000-0000-0000-0000000000c1';
+  assert workspace_waha_session('10000000-0000-0000-0000-0000000000c1') = 'pinned', 'operator pin';
+  raise notice 'ALL WAHA SESSION TESTS PASSED';
+end $$;

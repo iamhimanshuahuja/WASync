@@ -6,10 +6,12 @@ export async function deviceConfig(db: ReturnType<typeof admin>, deviceId: strin
   const { data: dev } = await db.from("devices").select("id, name, workspace_id, workspaces(name)").eq("id", deviceId).single();
   if (!dev) return null;
   const ws = dev.workspace_id as string;
-  const [{ data: lics }, { data: waha }] = await Promise.all([
+  const [{ data: lics }, { data: waha }, { data: session }] = await Promise.all([
     db.from("licenses").select("*, plans(name, monthly_quota, max_devices)").eq("workspace_id", ws)
       .eq("status", "active").order("expires_at", { ascending: false }).limit(1),
     db.from("workspace_waha").select("base_url, session, api_key").eq("workspace_id", ws).maybeSingle(),
+    // The workspace's own WhatsApp session (named after it), linked by QR in the app.
+    db.rpc("workspace_waha_session", { p_workspace: ws }),
   ]);
   const l = lics?.[0];
   let license = null;
@@ -30,6 +32,6 @@ export async function deviceConfig(db: ReturnType<typeof admin>, deviceId: strin
     deviceName: dev.name,
     workspaceName: wsName,
     license,
-    waha: waha ? { baseUrl: waha.base_url, session: waha.session, apiKey: waha.api_key ?? "" } : null,
+    waha: waha ? { baseUrl: waha.base_url, session: (session as string | null) ?? waha.session, apiKey: waha.api_key ?? "" } : null,
   };
 }

@@ -190,6 +190,49 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 	})
 	authed.HandleFunc("POST /api/app/exit", d.exit)
 
+	// One-time WhatsApp setup: create/start the session, scan the QR code.
+	authed.HandleFunc("GET /api/whatsapp", func(w http.ResponseWriter, r *http.Request) {
+		c, ok := d.wahaClient(w)
+		if ok {
+			st, err := c.Status(r.Context())
+			whatsappReply(w, st, err)
+		}
+	})
+	authed.HandleFunc("POST /api/whatsapp/connect", func(w http.ResponseWriter, r *http.Request) {
+		c, ok := d.wahaClient(w)
+		if ok {
+			st, err := c.Connect(r.Context())
+			if err == nil {
+				d.Worker.Nudge()
+			}
+			whatsappReply(w, st, err)
+		}
+	})
+	authed.HandleFunc("GET /api/whatsapp/qr", func(w http.ResponseWriter, r *http.Request) {
+		c, ok := d.wahaClient(w)
+		if !ok {
+			return
+		}
+		q, err := c.QRCode(r.Context())
+		if err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		writeJSON(w, 200, q)
+	})
+	authed.HandleFunc("POST /api/whatsapp/logout", func(w http.ResponseWriter, r *http.Request) {
+		c, ok := d.wahaClient(w)
+		if !ok {
+			return
+		}
+		if err := c.Logout(r.Context()); err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		st, err := c.Status(r.Context())
+		whatsappReply(w, st, err)
+	})
+
 	mux.Handle("/api/", g.RequireSession(authed))
 	mux.Handle("/", ui)
 	return g.Headers(mux)
@@ -662,6 +705,28 @@ func (d *Deps) deactivateLicense(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	writeJSON(w, 200, st)
+}
+
+// wahaClient is the WhatsApp server and session from settings (set by the
+// operator when the license manages them) with the key from the keychain.
+func (d *Deps) wahaClient(w http.ResponseWriter) (*waha.Client, bool) {
+	s := d.Settings.Get()
+	if strings.TrimSpace(s.WAHABaseURL) == "" {
+		writeJSON(w, 200, waha.Connection{Configured: false, Status: waha.SessionMissing,
+			Error: "No WhatsApp server is set up yet. Your WASync administrator adds it to your license."})
+		return nil, false
+	}
+	key, _ := credentials.Get(credentials.WAHAAPIKey)
+	return waha.New(s.WAHABaseURL, s.WAHASession, key), true
+}
+
+// whatsappReply answers 200 with the connection state; a WAHA problem is
+// reported in "error" so the page can show it next to the status.
+func whatsappReply(w http.ResponseWriter, st waha.Connection, err error) {
+	if err != nil {
+		st.Error = err.Error()
 	}
 	writeJSON(w, 200, st)
 }

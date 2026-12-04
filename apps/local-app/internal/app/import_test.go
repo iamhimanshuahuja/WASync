@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -53,6 +54,11 @@ func fakeWAHA(t *testing.T) (*httptest.Server, func() []wahaCall) {
 	var mu sync.Mutex
 	var calls []wahaCall
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/sessions/") { // linked number
+			w.Write([]byte(`{"name":"default","status":"WORKING","me":{"id":"919413232225@c.us","pushName":"Shop"}}`))
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		var c wahaCall
 		json.Unmarshal(b, &c)
@@ -116,6 +122,15 @@ func TestImportTestMessageAndImageCampaign(t *testing.T) {
 	}
 	if code := c.json("POST", "/api/lists/"+jsonNum(list.ID)+"/contacts", map[string]any{"consentSource": "form", "contacts": contacts, "defaultCountryCode": "91"}, &imp); code != 200 || imp.Imported != 2 || len(imp.Errors) != 1 || imp.Errors[0].Index != 2 {
 		t.Fatalf("import: %d %+v", code, imp)
+	}
+
+	// WhatsApp setup page: the session is linked to a number.
+	var wa struct {
+		Configured    bool
+		Status, Phone string
+	}
+	if code := c.json("GET", "/api/whatsapp", nil, &wa); code != 200 || !wa.Configured || wa.Status != "WORKING" || wa.Phone != "+919413232225" {
+		t.Fatalf("whatsapp: %d %+v", code, wa)
 	}
 
 	body := "Hi {{name}} from {{attr.city}}"

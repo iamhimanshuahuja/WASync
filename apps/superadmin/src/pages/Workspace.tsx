@@ -279,7 +279,7 @@ function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: bo
 function WahaCard({ ws, reload }: { ws: Workspace; reload: () => void }) {
   const { msg, busy, run } = useAction(reload);
   const [baseUrl, setBaseUrl] = useState(ws.waha?.baseUrl ?? "");
-  const [session, setSession] = useState(ws.waha?.session ?? "default");
+  const [session, setSession] = useState(ws.waha?.session ?? "");
   const [apiKey, setApiKey] = useState("");
 
   const save = async (e: React.FormEvent) => {
@@ -296,7 +296,8 @@ function WahaCard({ ws, reload }: { ws: Workspace; reload: () => void }) {
       <CardContent className="grid gap-3">
         <form className="grid items-end gap-3 sm:grid-cols-[2fr_1fr_2fr_auto]" onSubmit={save}>
           <Label className="grid gap-1.5"><span>WAHA URL</span><Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://waha.example.com" required /></Label>
-          <Label className="grid gap-1.5"><span>Session</span><Input value={session} onChange={(e) => setSession(e.target.value)} placeholder="default" /></Label>
+          <Label className="grid gap-1.5"><span>Session (optional)</span><Input value={session === "default" ? "" : session} onChange={(e) => setSession(e.target.value)} placeholder="automatic: named after the workspace" />
+            <span className="text-xs font-normal text-muted-foreground">Leave empty: the customer links their own number by scanning a QR code on the WhatsApp page of the app.</span></Label>
           <Label className="grid gap-1.5">
             <span>API key {ws.waha?.apiKeyConfigured && <Badge tone="success">configured</Badge>}</span>
             <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={ws.waha?.apiKeyConfigured ? "•••••••• (leave empty to keep)" : "X-Api-Key"} />

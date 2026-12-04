@@ -112,3 +112,7 @@ export interface TestMessageInput { phone: string; defaultCountryCode: string; b
 export type RecipientStatus = "draft" | "pending" | "sending" | "sent" | "failed" | "unknown" | "skipped" | "cancelled";
 export interface Recipient { phone: string; name: string; status: RecipientStatus; error?: string; sentAt?: number; updatedAt: number }
 export interface RecipientPage { total: number; items: Recipient[] }
+
+export type WhatsAppStatus = "MISSING" | "STOPPED" | "STARTING" | "SCAN_QR_CODE" | "WORKING" | "FAILED" | "PASSKEY_REQUIRED" | "PASSKEY_CONFIRMATION_REQUIRED";
+export interface WhatsAppConnection { configured: boolean; session: string; status: WhatsAppStatus; phone?: string; name?: string; error?: string }
+export interface WhatsAppQR { mimetype: string; data: string }

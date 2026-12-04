@@ -3,7 +3,7 @@
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
 import * as cloud from "./cloud";
-import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, RecipientPage } from "./types";
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, RecipientPage, WhatsAppConnection, WhatsAppQR } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
@@ -31,6 +31,11 @@ export interface Backend {
   createTemplate(name: string, body: string): Promise<{ id: number }>;
   pauseAll(): Promise<void>;
   resumeAll(): Promise<void>;
+  // One-time WhatsApp setup: the workspace's own session, linked by QR.
+  whatsapp(): Promise<WhatsAppConnection>;
+  connectWhatsApp(): Promise<WhatsAppConnection>;
+  whatsappQR(): Promise<WhatsAppQR>;
+  logoutWhatsApp(): Promise<WhatsAppConnection>;
   // Local-only capabilities (undefined in cloud mode)
   settings?(): Promise<SettingsView>;
   saveSettings?(s: LocalSettings): Promise<SettingsView>;
@@ -97,6 +102,10 @@ class LocalBackend implements Backend {
   createTemplate = (name: string, body: string) => this.req<{ id: number }>("POST", "/api/templates", { name, body });
   pauseAll = async () => void (await this.req("POST", "/api/queue/pause"));
   resumeAll = async () => void (await this.req("POST", "/api/queue/resume"));
+  whatsapp = () => this.req<WhatsAppConnection>("GET", "/api/whatsapp");
+  connectWhatsApp = () => this.req<WhatsAppConnection>("POST", "/api/whatsapp/connect");
+  whatsappQR = () => this.req<WhatsAppQR>("GET", "/api/whatsapp/qr");
+  logoutWhatsApp = () => this.req<WhatsAppConnection>("POST", "/api/whatsapp/logout");
   settings = () => this.req<SettingsView>("GET", "/api/settings");
   saveSettings = (s: LocalSettings) => this.req<SettingsView>("PUT", "/api/settings", s);
   changePort = (port: number) => this.req<{ url: string; activePort: number }>("POST", "/api/settings/port", { port });
@@ -173,6 +182,10 @@ class CloudBackend implements Backend {
   createTemplate = (name: string, body: string) => this.req<{ id: number }>("POST", "/api/templates", { name, body });
   pauseAll = async () => void (await this.req("POST", "/api/queue/pause"));
   resumeAll = async () => void (await this.req("POST", "/api/queue/resume"));
+  whatsapp = () => this.req<WhatsAppConnection>("GET", "/api/whatsapp");
+  connectWhatsApp = () => this.req<WhatsAppConnection>("POST", "/api/whatsapp/connect");
+  whatsappQR = () => this.req<WhatsAppQR>("GET", "/api/whatsapp/qr");
+  logoutWhatsApp = () => this.req<WhatsAppConnection>("POST", "/api/whatsapp/logout");
 }
 
 export const backend: Backend = __WASYNC_TARGET__ === "cloud" ? new CloudBackend() : new LocalBackend();

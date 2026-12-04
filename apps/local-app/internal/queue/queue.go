@@ -68,6 +68,10 @@ type Worker struct {
 	subs    map[chan Status]struct{}
 	wake    chan struct{}
 	backoff time.Duration
+	// lastLinked is when WAHA last said the WhatsApp session is linked
+	// (WORKING). Checked before sending so an unlinked number pauses the queue
+	// instead of failing every message.
+	lastLinked time.Time
 }
 
 type Options struct {
@@ -185,17 +189,19 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 		return true, w.finish(ctx, j.id, "skipped", "", "suppressed or opted out")
 	}
 
-	// After a failure, confirm WAHA is reachable before touching the message,
-	// so an outage pauses the queue instead of burning retries.
-	if w.backoff > 0 {
+	// After a failure, and at least every minute, confirm WAHA is reachable
+	// and the WhatsApp number is linked before touching the message, so an
+	// outage or an unscanned QR code pauses the queue instead of burning retries.
+	if w.backoff > 0 || w.now().Sub(w.lastLinked) > time.Minute {
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		perr := w.sender().Ping(pctx)
 		cancel()
 		if perr != nil {
-			w.setState(w.classifyDown(ctx), perr.Error())
+			w.setState(w.classifyDown(ctx), "WhatsApp is not connected: "+perr.Error()+". Open the WhatsApp page to connect.")
 			w.backoff = nextBackoff(w.backoff)
 			return false, nil
 		}
+		w.lastLinked = w.now()
 	}
 
 	// Load the image before reserving quota: a missing file is a permanent

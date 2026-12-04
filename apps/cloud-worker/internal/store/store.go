@@ -27,6 +27,7 @@ var (
 	ErrEmptyAudience    = errors.New("campaign list has no contacts")
 	ErrUnsupportedImage = errors.New("only JPEG, PNG or WebP images up to 5 MB are supported")
 	ErrInvalid          = errors.New("invalid input")
+	ErrNoWAHA           = errors.New("No WhatsApp server is set up for this workspace yet. Your WASync administrator adds it.")
 )
 
 const MaxImageBytes = 5 << 20
@@ -106,13 +107,14 @@ func (s *Store) Access(ctx context.Context, userID, workspaceID string) (member,
 	return member, webApp && member, err
 }
 
-// WAHA returns the workspace's WhatsApp connection set by an operator.
+// WAHA returns the workspace's WhatsApp server (set by an operator) and its
+// own session (named after the workspace, linked by QR in the app).
 func (s *Store) WAHA(ctx context.Context, ws string) (*waha.Client, error) {
 	var url, session string
 	var key *string
-	err := s.DB.QueryRow(ctx, `SELECT base_url, session, api_key FROM workspace_waha WHERE workspace_id=$1`, ws).Scan(&url, &session, &key)
+	err := s.DB.QueryRow(ctx, `SELECT base_url, workspace_waha_session(workspace_id), api_key FROM workspace_waha WHERE workspace_id=$1`, ws).Scan(&url, &session, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, errors.New("WhatsApp connection is not set up for this workspace yet; ask your WASync administrator")
+		return nil, ErrNoWAHA
 	}
 	if err != nil {
 		return nil, err

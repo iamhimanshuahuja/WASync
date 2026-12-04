@@ -25,6 +25,7 @@ type fakeSender struct {
 	maxConc  atomic.Int32
 	outcome  func(chatID string) error
 	delay    time.Duration
+	pingErr  error
 }
 
 func (f *fakeSender) send(chatID string) (string, error) {
@@ -56,7 +57,7 @@ func (f *fakeSender) SendImage(_ context.Context, chatID, _ string, _ waha.Media
 	f.mu.Unlock()
 	return f.send(chatID)
 }
-func (f *fakeSender) Ping(context.Context) error { return nil }
+func (f *fakeSender) Ping(context.Context) error { return f.pingErr }
 
 func setup(t *testing.T, quota int, phones ...string) (*pgxpool.Pool, *store.Store, string, int64) {
 	pool := testdb.New(t)
@@ -266,5 +267,23 @@ func TestPausedWorkspaceDoesNotSend(t *testing.T) {
 	stt, _ := st.Status(context.Background(), ws, time.UTC)
 	if stt.State != "paused" {
 		t.Fatal(stt.State)
+	}
+}
+
+func TestUnlinkedNumberWaitsInsteadOfFailing(t *testing.T) {
+	pool, st, ws, id := setup(t, 10, "+917777777771")
+	f := &fakeSender{sent: map[string]int{}, pingErr: errors.New(`waha session "x" is SCAN_QR_CODE`)}
+	w := newWorker(pool, st, "w1", f)
+	w.Step(context.Background())
+	c, _ := st.Campaign(context.Background(), ws, id)
+	stt, _ := st.Status(context.Background(), ws, time.UTC)
+	if len(f.sent) != 0 || c.Counts.Pending != 1 || stt.State != "waha_disconnected" {
+		t.Fatalf("sent %v counts %+v state %+v", f.sent, c.Counts, stt)
+	}
+	// after scanning, it sends
+	f.pingErr = nil
+	drain(t, w, pool, ws)
+	if f.sent["917777777771@c.us"] != 1 {
+		t.Fatalf("%v", f.sent)
 	}
 }

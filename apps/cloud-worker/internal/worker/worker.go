@@ -44,6 +44,8 @@ type Worker struct {
 	// Sender returns the WhatsApp client for a workspace (tests replace it).
 	Sender func(ctx context.Context, ws string) (waha.Sender, error)
 	Log    *slog.Logger
+
+	linked sync.Map // workspace -> time WAHA last said its number is linked
 }
 
 func (w *Worker) sender(ctx context.Context, ws string) (waha.Sender, error) {
@@ -196,6 +198,19 @@ func (w *Worker) sendOne(ctx context.Context, ws string) (release, error) {
 	sender, err := w.sender(ctx, ws)
 	if err != nil {
 		return release{next: blockedWait, state: "waha_disconnected", detail: err.Error()}, nil
+	}
+	// At least every minute, check the number is linked (QR scanned) so an
+	// unlinked or logged-out session pauses sending instead of failing messages.
+	if t, ok := w.linked.Load(ws); !ok || time.Since(t.(time.Time)) > time.Minute {
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		perr := sender.Ping(pctx)
+		cancel()
+		if perr != nil {
+			w.linked.Delete(ws)
+			return release{next: 30 * time.Second, state: "waha_disconnected",
+				detail: "WhatsApp is not connected (" + perr.Error() + "). Open the WhatsApp page to connect."}, nil
+		}
+		w.linked.Store(ws, time.Now())
 	}
 
 	var resID *string

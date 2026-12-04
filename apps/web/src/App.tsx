@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play } from "lucide-react";
+import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play, MessageCircle } from "lucide-react";
 import { backend, ApiError } from "@/lib/api";
 import { navigate, usePath } from "@/lib/router";
 import { needsActivation, type LicenseView, type WorkerStatus } from "@/lib/types";
@@ -15,12 +15,14 @@ import { QueuePage } from "@/pages/Queue";
 import { SettingsPage } from "@/pages/Settings";
 import { AboutPage } from "@/pages/About";
 import { ExitPage } from "@/pages/Exit";
+import { WhatsAppPage } from "@/pages/WhatsApp";
 import { CloudGate, WorkspaceMenu, type CloudContext } from "@/components/CloudGate";
 
 const nav = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
   { path: "/campaigns", label: "Campaigns", icon: Megaphone },
   { path: "/queue", label: "Queue", icon: ListOrdered },
+  { path: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
   { path: "/settings", label: "Server settings", icon: Settings, localOnly: true },
   { path: "/about", label: "About", icon: Info },
 ];
@@ -65,6 +67,7 @@ function Main({ cloud }: { cloud?: CloudContext }) {
     path === "/queue" ? <QueuePage worker={worker} /> :
     path === "/settings" ? <SettingsPage /> :
     path === "/about" ? <AboutPage /> :
+    path === "/whatsapp" ? <WhatsAppPage /> :
     path === "/exit" ? <ExitPage /> :
     <DashboardPage worker={worker} />;
 
@@ -94,6 +97,9 @@ function Main({ cloud }: { cloud?: CloudContext }) {
         <header className="flex flex-wrap items-center gap-3 border-b border-border bg-card px-6 py-3">
           {worker && <Badge tone={stateTone(worker.state)}>{stateLabel[worker.state]}</Badge>}
           {worker?.detail && <span className="text-sm text-muted-foreground">{worker.detail}</span>}
+          {worker?.state === "waha_disconnected" && path !== "/whatsapp" && (
+            <Button size="sm" onClick={() => navigate("/whatsapp")}><MessageCircle className="h-4 w-4" /> Connect WhatsApp</Button>
+          )}
           {disconnected && <Badge tone="warning">{cloud ? "Reconnecting…" : "Reconnecting to local app…"}</Badge>}
           {lic && needsActivation(lic) && !askKey && (
             <Button size="sm" variant="outline" onClick={() => setAskKey(true)}>Not activated · Enter license key</Button>

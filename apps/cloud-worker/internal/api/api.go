@@ -146,6 +146,27 @@ func Routes(d *Deps) http.Handler {
 			respond(w, 200, map[string]bool{"ok": true}, d.Store.Suppress(r.Context(), wsID(r), in.Phone, in.Reason))
 		}
 	})
+	ws.HandleFunc("GET /api/whatsapp", d.whatsapp(func(ctx context.Context, c *waha.Client) (waha.Connection, error) { return c.Status(ctx) }))
+	ws.HandleFunc("POST /api/whatsapp/connect", d.whatsapp(func(ctx context.Context, c *waha.Client) (waha.Connection, error) { return c.Connect(ctx) }))
+	ws.HandleFunc("POST /api/whatsapp/logout", d.whatsapp(func(ctx context.Context, c *waha.Client) (waha.Connection, error) {
+		if err := c.Logout(ctx); err != nil {
+			return waha.Connection{Configured: true, Session: c.Session}, err
+		}
+		return c.Status(ctx)
+	}))
+	ws.HandleFunc("GET /api/whatsapp/qr", func(w http.ResponseWriter, r *http.Request) {
+		c, err := d.Store.WAHA(r.Context(), wsID(r))
+		if err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		q, err := c.QRCode(r.Context())
+		if err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		writeJSON(w, 200, q)
+	})
 	ws.HandleFunc("POST /api/queue/pause", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, true) })
 	ws.HandleFunc("POST /api/queue/resume", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, false) })
 	mux.Handle("/api/", d.signedIn(d.inWorkspace(ws)))
@@ -435,6 +456,28 @@ func (d *Deps) testMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]string{"to": phone, "messageId": id, "text": text})
+}
+
+// whatsapp runs one step of the WhatsApp setup against the workspace's
+// session. WAHA problems come back in "error" with status 200 so the page can
+// show them next to the state.
+func (d *Deps) whatsapp(step func(context.Context, *waha.Client) (waha.Connection, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := d.Store.WAHA(r.Context(), wsID(r))
+		if errors.Is(err, store.ErrNoWAHA) {
+			writeJSON(w, 200, waha.Connection{Status: waha.SessionMissing, Error: err.Error()})
+			return
+		}
+		if err != nil {
+			respond(w, 0, nil, err)
+			return
+		}
+		st, err := step(r.Context(), c)
+		if err != nil {
+			st.Error = err.Error()
+		}
+		writeJSON(w, 200, st)
+	}
 }
 
 func (d *Deps) setPaused(w http.ResponseWriter, r *http.Request, paused bool) {

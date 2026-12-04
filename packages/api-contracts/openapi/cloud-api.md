@@ -41,3 +41,13 @@ Each plan has an access level, set on the portal's Plans page
 
 Desktop activation and sending work on both. Downgrading a plan stops cloud
 campaigns from sending (they wait, nothing is lost) until it includes the web app again.
+
+## WhatsApp setup (both apps)
+
+`GET /api/whatsapp`, `POST /api/whatsapp/connect`, `GET /api/whatsapp/qr`,
+`POST /api/whatsapp/logout` (see `local-api.yaml`). The operator sets only the
+WAHA server for a workspace; the workspace's session name comes from
+`workspace_waha_session()` (an operator-pinned name, else
+`wasync-<workspace name or owner email>-<id>`). The shared `default` session is
+never used for this. Both workers check the session is `WORKING` at least every
+minute and wait (state `waha_disconnected`) instead of failing messages.
