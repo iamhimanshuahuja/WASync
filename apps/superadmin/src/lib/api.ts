@@ -27,7 +27,7 @@ export interface User {
   banned: boolean; superadmin: boolean; workspaces: { id: string; name: string; role: string }[];
 }
 
-export interface Plan { id: string; name: string; monthly_quota: number; max_devices: number }
+export interface Plan { id: string; name: string; monthly_quota: number; max_devices: number; features?: { web_app?: boolean } }
 
 export interface WorkspaceRow {
   id: string; name: string; ownerEmail: string | null; createdAt: string; activeDevices: number;
@@ -37,7 +37,7 @@ export interface WorkspaceRow {
 export interface License {
   id: string; planId: string; planName: string; status: "active" | "suspended" | "cancelled";
   periodStart: string; periodEnd: string; expiresAt: string;
-  quotaOverride: number | null; planQuota: number; maxDevices: number; notes: string | null; used: number; createdAt: string;
+  quotaOverride: number | null; planQuota: number; maxDevices: number; webApp?: boolean; notes: string | null; used: number; createdAt: string;
 }
 
 export interface Device {

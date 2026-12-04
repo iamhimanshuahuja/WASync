@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +135,25 @@ func TestCloudAPI(t *testing.T) {
 	}
 	if code, _, _ := (client{t: t, srv: srv, tok: "good", ws: otherWS}).do("GET", "/api/campaigns", nil); code != 403 {
 		t.Fatalf("other workspace: %d", code)
+	}
+
+	// A workspace on a desktop-only plan is listed but can't be opened in the web app.
+	var deskWS string
+	ctx := context.Background()
+	pool.Exec(ctx, `INSERT INTO plans VALUES ('desk','Desktop only',10,1,'{}')`)
+	pool.QueryRow(ctx, `INSERT INTO workspaces(name,owner_id) VALUES ('Desk',$1) RETURNING id::text`, uid).Scan(&deskWS)
+	pool.Exec(ctx, `INSERT INTO workspace_members VALUES ($1,$2,'owner')`, deskWS, uid)
+	pool.Exec(ctx, `INSERT INTO licenses(workspace_id,plan_id,period_start,period_end,expires_at) VALUES ($1,'desk',now(),now()+interval '30 days',now()+interval '30 days')`, deskWS)
+	_, me, _ = noWS.do("GET", "/api/me", nil)
+	web := map[string]bool{}
+	for _, x := range me["workspaces"].([]any) {
+		web[x.(map[string]any)["id"].(string)] = x.(map[string]any)["webApp"].(bool)
+	}
+	if !web[ws] || web[deskWS] {
+		t.Fatalf("webApp flags %v", web)
+	}
+	if code, body, _ := (client{t: t, srv: srv, tok: "good", ws: deskWS}).do("GET", "/api/campaigns", nil); code != 403 || !strings.Contains(body["error"].(string), "desktop app only") {
+		t.Fatalf("desktop-only workspace: %d %v", code, body)
 	}
 
 	c := client{t: t, srv: srv, tok: "good", ws: ws}

@@ -21,6 +21,7 @@ export interface CloudWorkspace {
   name: string;
   role: string;
   wahaConnected: boolean;
+  webApp: boolean; // false: the plan includes the desktop app only
   license: { status: string; planName: string; quota: number; used: number; expiresAt: number } | null;
 }
 
@@ -140,4 +141,14 @@ export async function me(): Promise<{ user: { id: string; email: string }; works
   }
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
   return res.json();
+}
+
+// Latest published desktop builds (public table), for desktop-only accounts.
+export async function desktopDownloads(): Promise<{ platform: string; version: string; download_url: string }[]> {
+  if (!SUPABASE_URL || !ANON_KEY) return [];
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/application_versions?select=platform,version,download_url&channel=eq.stable&order=released_at.desc`,
+    { headers: { apikey: ANON_KEY } });
+  if (!res.ok) return [];
+  const rows: { platform: string; version: string; download_url: string }[] = await res.json();
+  return rows.filter((r, i) => rows.findIndex((x) => x.platform === r.platform) === i);
 }

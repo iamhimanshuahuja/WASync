@@ -195,7 +195,7 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     const [users, members, licenses, devices, codes, usage, waha] = await Promise.all([
       allUsers(c.db),
       c.db.from("workspace_members").select("user_id, role").eq("workspace_id", id),
-      c.db.from("licenses").select("*, plans(name, monthly_quota, max_devices)").eq("workspace_id", id).order("created_at", { ascending: false }),
+      c.db.from("licenses").select("*, plans(name, monthly_quota, max_devices, features)").eq("workspace_id", id).order("created_at", { ascending: false }),
       c.db.from("devices").select("id, name, platform, app_version, activated_at, last_seen_at, revoked_at").eq("workspace_id", id).order("activated_at", { ascending: false }),
       c.db.from("device_activation_codes").select("id, created_at, expires_at, used_at, device_id").eq("workspace_id", id).order("created_at", { ascending: false }).limit(20),
       c.db.from("usage_daily").select("day, sent").eq("workspace_id", id).order("day", { ascending: false }).limit(31),
@@ -208,7 +208,7 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
       licenses: await Promise.all((licenses.data ?? []).map(async (l) => ({
         id: l.id, planId: l.plan_id, planName: l.plans?.name, status: l.status,
         periodStart: l.period_start, periodEnd: l.period_end, expiresAt: l.expires_at,
-        quotaOverride: l.quota_override, planQuota: l.plans?.monthly_quota, maxDevices: l.plans?.max_devices,
+        quotaOverride: l.quota_override, planQuota: l.plans?.monthly_quota, maxDevices: l.plans?.max_devices, webApp: l.plans?.features?.web_app === true,
         notes: l.notes, used: await usedInPeriod(c.db, l.id, l.period_start), createdAt: l.created_at,
       }))),
       devices: (devices.data ?? []).map((d) => ({
@@ -303,7 +303,10 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
   async save_plan(c) {
     const id = str(c.p, "id").toLowerCase();
     if (!/^[a-z0-9_-]{2,40}$/.test(id)) throw bad("plan id: 2-40 lowercase letters, digits, - or _");
-    const row = { id, name: str(c.p, "name"), monthly_quota: int(c.p, "monthlyQuota")!, max_devices: Math.max(1, int(c.p, "maxDevices")!) };
+    // Keep other feature flags; web_app = desktop app + web app (cloud sending).
+    const { data: cur } = await c.db.from("plans").select("features").eq("id", id).maybeSingle();
+    const features = { ...(cur?.features ?? {}), web_app: c.p.webApp === true };
+    const row = { id, name: str(c.p, "name"), monthly_quota: int(c.p, "monthlyQuota")!, max_devices: Math.max(1, int(c.p, "maxDevices")!), features };
     must(await c.db.from("plans").upsert(row));
     await audit(c, "plan.save", `plan:${id}`, row);
     return { ok: true };

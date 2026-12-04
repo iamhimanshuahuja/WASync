@@ -91,7 +91,7 @@ function LicensesCard({ ws, plans, reload }: { ws: Workspace; plans: Plan[]; rel
               </Td></tr>
             ) : (
               <tr key={l.id}>
-                <Td className="font-medium">{l.planName}{l.notes && <span className="block text-xs font-normal text-muted-foreground">{l.notes}</span>}</Td>
+                <Td className="font-medium">{l.planName} <span className="text-xs font-normal text-muted-foreground">· {l.webApp ? "Desktop + Web app" : "Desktop only"}</span>{l.notes && <span className="block text-xs font-normal text-muted-foreground">{l.notes}</span>}</Td>
                 <Td><Badge tone={licenseTone(l.status, l.expiresAt)}>{l.status === "active" && new Date(l.expiresAt) < new Date() ? "expired" : l.status}</Badge></Td>
                 <Td className="tabular-nums">
                   {fmtNum(l.used)} / {fmtNum(l.quotaOverride ?? l.planQuota)}
@@ -159,7 +159,7 @@ function LicenseForm({ plans, initial, busy, submitLabel, onSubmit, onCancel }: 
       }}>
       <Label className="grid gap-1.5"><span>Plan</span>
         <Select value={planId} onChange={(e) => setPlanId(e.target.value)} required>
-          {plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {fmtNum(p.monthly_quota)} msgs · {p.max_devices} devices</option>)}
+          {plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {fmtNum(p.monthly_quota)} msgs · {p.max_devices} devices · {p.features?.web_app ? "Desktop + Web app" : "Desktop only"}</option>)}
         </Select>
       </Label>
       {initial && (

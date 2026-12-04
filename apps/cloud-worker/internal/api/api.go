@@ -188,13 +188,17 @@ func (d *Deps) inWorkspace(next http.Handler) http.Handler {
 			writeErr(w, 400, "choose a workspace (X-WASync-Workspace header)")
 			return
 		}
-		ok, err := d.Store.IsMember(r.Context(), user(r).ID, id)
+		member, web, err := d.Store.Access(r.Context(), user(r).ID, id)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		if !ok {
+		if !member {
 			writeErr(w, 403, "you are not a member of this workspace")
+			return
+		}
+		if !web {
+			writeErr(w, 403, "this workspace's plan includes the desktop app only; ask your WASync administrator to add the web app")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), wsKey, id)))

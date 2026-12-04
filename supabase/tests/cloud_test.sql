@@ -1,6 +1,6 @@
 -- Run: scripts/test-supabase.sh. Cloud workspace quota and member read access.
 insert into auth.users values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2');
-insert into plans values ('cloud2','Cloud 2',2,1,'{}');
+insert into plans values ('cloud2','Cloud 2',2,1,'{"web_app": true}'), ('desk','Desktop only',5,1,'{}');
 insert into workspaces (id,name,owner_id) values
   ('10000000-0000-0000-0000-0000000000c1','Cloud A','00000000-0000-0000-0000-0000000000c1'),
   ('10000000-0000-0000-0000-0000000000c2','Cloud B','00000000-0000-0000-0000-0000000000c2');
@@ -44,6 +44,13 @@ begin
   update licenses set quota_override = 5 where id='20000000-0000-0000-0000-0000000000c1';
   select * into r from reserve_quota_ws('10000000-0000-0000-0000-0000000000c1','cw2');
   assert r.error is null, 'override';
+  -- desktop-only plan: no web app, no cloud sends; devices still work
+  assert workspace_web_access('10000000-0000-0000-0000-0000000000c1'), 'web plan has web access';
+  insert into licenses (workspace_id,plan_id,period_start,period_end,expires_at)
+    values ('10000000-0000-0000-0000-0000000000c2','desk', now()-interval '1 day', now()+interval '29 days', now()+interval '29 days');
+  assert not workspace_web_access('10000000-0000-0000-0000-0000000000c2'), 'desktop plan has no web access';
+  select * into r from reserve_quota_ws('10000000-0000-0000-0000-0000000000c2','y');
+  assert r.error = 'web_app_not_included', 'desktop plan cloud send, got ' || coalesce(r.error,'null');
   raise notice 'ALL CLOUD QUOTA TESTS PASSED';
 end $$;
 

@@ -1,6 +1,6 @@
 // Web app only: sign-in, password reset and workspace choice before the app.
 import { useEffect, useState, type ReactNode } from "react";
-import { Building2, Loader2, LogOut } from "lucide-react";
+import { Building2, Download, Loader2, LogOut } from "lucide-react";
 import * as cloud from "@/lib/cloud";
 import { backend } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -107,7 +107,7 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
     setError("");
     cloud.me().then((d) => {
       setData(d);
-      const ids = d.workspaces.map((w) => w.id);
+      const ids = d.workspaces.filter((w) => w.webApp).map((w) => w.id);
       if (!ids.length) return;
       const pick = ids.includes(cloud.currentWorkspace()) ? cloud.currentWorkspace() : ids[0];
       cloud.chooseWorkspace(pick);
@@ -125,6 +125,9 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
       </Shell>
     );
   }
+  if (data && data.workspaces.length && !data.workspaces.some((w) => w.webApp)) {
+    return <DesktopOnly email={data.user.email} names={data.workspaces.map((w) => w.name)} />;
+  }
   if (!data || (data.workspaces.length && !ready)) {
     return <div className="grid min-h-screen place-items-center text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   }
@@ -135,14 +138,34 @@ export function CloudGate({ children }: { children: (c: CloudContext) => ReactNo
       </Shell>
     );
   }
-  const workspace = data.workspaces.find((w) => w.id === ready) ?? data.workspaces[0];
+  const usable = data.workspaces.filter((w) => w.webApp);
+  const workspace = usable.find((w) => w.id === ready) ?? usable[0];
   return children({
     email: data.user.email,
-    workspaces: data.workspaces,
+    workspaces: usable,
     workspace,
     switchTo: (id) => { cloud.chooseWorkspace(id); location.assign("/"); },
     signOut: () => { cloud.signOut(); },
   });
+}
+
+const PLATFORM: Record<string, string> = { windows: "Windows", macos: "macOS", "macos-arm64": "macOS (Apple silicon)", "macos-amd64": "macOS (Intel)", linux: "Linux" };
+
+// The account's plan includes the desktop app only.
+function DesktopOnly({ email, names }: { email: string; names: string[] }) {
+  const [builds, setBuilds] = useState<Awaited<ReturnType<typeof cloud.desktopDownloads>>>([]);
+  useEffect(() => { cloud.desktopDownloads().then(setBuilds).catch(() => {}); }, []);
+  return (
+    <Shell title="Your plan uses the desktop app" sub={`${names.join(", ")} is on a desktop-only plan, so campaigns are sent from the WASync app on your computer. Ask your WASync administrator if you'd like the web app too.`}>
+      <div className="grid gap-2">
+        {builds.map((b) => (
+          <a key={b.platform} href={b.download_url}><Button className="w-full"><Download className="h-4 w-4" /> Download for {PLATFORM[b.platform] ?? b.platform} (v{b.version})</Button></a>
+        ))}
+        <p className="text-xs text-muted-foreground">Signed in as {email}.</p>
+        <Button variant="outline" onClick={() => cloud.signOut()}><LogOut className="h-4 w-4" /> Sign out</Button>
+      </div>
+    </Shell>
+  );
 }
 
 export function WorkspaceMenu({ ctx }: { ctx: CloudContext }) {

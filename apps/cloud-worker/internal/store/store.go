@@ -58,6 +58,9 @@ type Workspace struct {
 	Role          string   `json:"role"`
 	License       *License `json:"license"`
 	WAHAConnected bool     `json:"wahaConnected"`
+	// WebApp: the plan includes the web app and cloud sending. Desktop-only
+	// workspaces are listed (so the web app can say why) but can't be opened.
+	WebApp bool `json:"webApp"`
 }
 
 // Workspaces lists the workspaces a user belongs to, with license summary.
@@ -65,7 +68,7 @@ func (s *Store) Workspaces(ctx context.Context, userID string) ([]Workspace, err
 	rows, err := s.DB.Query(ctx, `SELECT w.id::text, w.name, m.role,
 		l.status, p.name, license_quota(l.id), l.expires_at,
 		(SELECT count(*) FROM quota_reservations q WHERE q.license_id=l.id AND q.status IN ('reserved','consumed') AND q.created_at >= l.period_start),
-		EXISTS (SELECT 1 FROM workspace_waha ww WHERE ww.workspace_id=w.id)
+		EXISTS (SELECT 1 FROM workspace_waha ww WHERE ww.workspace_id=w.id), workspace_web_access(w.id)
 		FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
 		LEFT JOIN LATERAL (SELECT * FROM licenses l WHERE l.workspace_id=w.id AND l.status='active' ORDER BY expires_at DESC LIMIT 1) l ON true
 		LEFT JOIN plans p ON p.id=l.plan_id
@@ -80,7 +83,7 @@ func (s *Store) Workspaces(ctx context.Context, userID string) ([]Workspace, err
 		var st, plan *string
 		var quota, used *int
 		var exp *time.Time
-		if err := rows.Scan(&w.ID, &w.Name, &w.Role, &st, &plan, &quota, &exp, &used, &w.WAHAConnected); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Role, &st, &plan, &quota, &exp, &used, &w.WAHAConnected, &w.WebApp); err != nil {
 			return nil, err
 		}
 		if st != nil {
@@ -94,11 +97,13 @@ func (s *Store) Workspaces(ctx context.Context, userID string) ([]Workspace, err
 	return out, rows.Err()
 }
 
-// IsMember reports whether user belongs to workspace.
-func (s *Store) IsMember(ctx context.Context, userID, workspaceID string) (bool, error) {
-	var ok bool
-	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_members WHERE user_id=$1 AND workspace_id::text=$2)`, userID, workspaceID).Scan(&ok)
-	return ok, err
+// Access reports whether user belongs to workspace and whether its plan
+// includes the web app.
+func (s *Store) Access(ctx context.Context, userID, workspaceID string) (member, webApp bool, err error) {
+	err = s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_members WHERE user_id=$1 AND workspace_id::text=$2),
+		workspace_id IS NOT NULL AND workspace_web_access(workspace_id)
+		FROM (SELECT (SELECT id FROM workspaces WHERE id::text=$2) AS workspace_id) x`, userID, workspaceID).Scan(&member, &webApp)
+	return member, webApp && member, err
 }
 
 // WAHA returns the workspace's WhatsApp connection set by an operator.

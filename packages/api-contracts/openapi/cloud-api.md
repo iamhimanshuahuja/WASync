@@ -26,3 +26,18 @@ Worker states are the desktop ones (`idle`, `processing`, `paused`,
 
 CORS is allowed only for origins in `WASYNC_ALLOWED_ORIGINS`; serving the web
 app from the same origin (`WASYNC_WEB_DIR`, or a Netlify `/api/*` proxy) needs none.
+
+## Plan access: desktop only, or desktop + web app
+
+Each plan has an access level, set on the portal's Plans page
+(`plans.features.web_app`):
+
+- **Desktop only** (default): the workspace uses the desktop app. `/api/me`
+  lists the workspace with `"webApp": false`; every workspace-scoped call
+  returns `403` ("desktop app only"), and `reserve_quota_ws` refuses cloud
+  sends with `web_app_not_included`. The web app shows a "your plan uses the
+  desktop app" screen with download links.
+- **Desktop + Web app**: also the web app and cloud sending.
+
+Desktop activation and sending work on both. Downgrading a plan stops cloud
+campaigns from sending (they wait, nothing is lost) until it includes the web app again.

@@ -209,6 +209,8 @@ func (w *Worker) sendOne(ctx context.Context, ws string) (release, error) {
 			return release{next: blockedWait, state: "license_expired", detail: "renew your license to continue sending"}, nil
 		case "quota_exhausted":
 			return release{next: blockedWait, state: "quota_exhausted", detail: "message quota exhausted for this billing period"}, nil
+		case "web_app_not_included":
+			return release{next: blockedWait, state: "license_expired", detail: "the plan no longer includes the web app; campaigns wait until it does"}, nil
 		}
 		return release{next: blockedWait, state: "error", detail: *qerr}, nil
 	}
@@ -335,6 +337,8 @@ func (e QuotaError) Error() string {
 		return "the workspace license has expired"
 	case "quota_exhausted":
 		return "message quota exhausted for this billing period"
+	case "web_app_not_included":
+		return "this workspace's plan includes the desktop app only"
 	}
 	return string(e)
 }

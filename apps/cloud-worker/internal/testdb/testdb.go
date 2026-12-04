@@ -82,7 +82,7 @@ func Seed(t *testing.T, pool *pgxpool.Pool, quota int) (string, string) {
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO auth.users VALUES (gen_random_uuid()) RETURNING id::text`).Scan(&uid))
 	plan := fmt.Sprintf("p%d", quota)
-	_, err := pool.Exec(ctx, `INSERT INTO plans VALUES ($1,'Plan',$2,1,'{}') ON CONFLICT DO NOTHING`, plan, quota)
+	_, err := pool.Exec(ctx, `INSERT INTO plans VALUES ($1,'Plan',$2,1,'{"web_app": true}') ON CONFLICT DO NOTHING`, plan, quota)
 	must(err)
 	must(pool.QueryRow(ctx, `INSERT INTO workspaces(name,owner_id) VALUES ('Acme',$1) RETURNING id::text`, uid).Scan(&ws))
 	_, err = pool.Exec(ctx, `INSERT INTO workspace_members VALUES ($1,$2,'owner')`, ws, uid)

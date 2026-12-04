@@ -30,6 +30,7 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [x] `cloud_*` workspace tables with member read access, shared quota via `reserve_quota_ws`/`settle_quota_ws` (`supabase/tests/cloud_test.sql`)
 - [x] `CloudBackend` in `apps/web`: sign-in, password reset, workspace switcher, polling status, signed image links
 - [x] Cloud worker with workspace leases (Go, reusing `pkg/{waha,importer,message}` over Postgres); tests for outcomes, recovery, leases across 4 workers, quota, pause
+- [x] Two kinds of customers, set per plan: Desktop only, or Desktop + Web app (`plans.features.web_app`, enforced by the cloud API and `reserve_quota_ws`)
 - [x] Docker image (web app + API + sender) and `deploy/cloud` Compose with Caddy HTTPS
 - [ ] Deploy: Supabase project, server/domain, superadmin portal hosting
 - [ ] Optional cloud sync of desktop data with explicit consent
