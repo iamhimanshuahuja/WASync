@@ -309,6 +309,50 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     return { ok: true };
   },
 
+  // ---- downloads (app builds shared with customers) ----
+  async list_versions(c) {
+    const rows = must(await c.db.from("application_versions").select("*").order("released_at", { ascending: false }));
+    return (rows as Record<string, unknown>[]).map((r) => ({
+      version: r.version, platform: r.platform, channel: r.channel, downloadUrl: r.download_url,
+      fileName: r.file_name, sizeBytes: r.size_bytes, storagePath: r.storage_path, notes: r.notes, releasedAt: r.released_at,
+    }));
+  },
+
+  // Either storagePath (a file the portal uploaded to the "downloads" bucket)
+  // or downloadUrl (an https link hosted elsewhere, e.g. a GitHub release).
+  async save_version(c) {
+    const version = str(c.p, "version");
+    if (!/^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$/.test(version)) throw bad("version must look like 1.2.3");
+    const platform = str(c.p, "platform");
+    if (!["windows", "macos-arm64", "macos-amd64", "linux"].includes(platform)) throw bad("unknown platform");
+    const storagePath = str(c.p, "storagePath", true);
+    let downloadUrl = str(c.p, "downloadUrl", true);
+    // The portal sends the public URL of an uploaded file (inside the function
+    // SUPABASE_URL can be an internal address); fall back to computing it.
+    if (storagePath && !downloadUrl) {
+      downloadUrl = c.db.storage.from("downloads").getPublicUrl(storagePath).data.publicUrl;
+    } else if (!/^https?:\/\/\S+$/.test(downloadUrl)) {
+      throw bad("upload a file or give a download link starting with https://");
+    }
+    const row = {
+      version, platform, channel: str(c.p, "channel", true) || "stable", download_url: downloadUrl,
+      file_name: str(c.p, "fileName", true) || null, size_bytes: int(c.p, "sizeBytes", true),
+      storage_path: storagePath || null, notes: str(c.p, "notes", true) || null, released_at: new Date().toISOString(),
+    };
+    must(await c.db.from("application_versions").upsert(row));
+    await audit(c, "version.save", `version:${version}/${platform}`, { downloadUrl, storagePath });
+    return { ok: true, downloadUrl };
+  },
+
+  async delete_version(c) {
+    const version = str(c.p, "version"), platform = str(c.p, "platform");
+    const row = must(await c.db.from("application_versions").select("storage_path").eq("version", version).eq("platform", platform).maybeSingle()) as { storage_path: string | null } | null;
+    if (row?.storage_path) await c.db.storage.from("downloads").remove([row.storage_path]);
+    must(await c.db.from("application_versions").delete().eq("version", version).eq("platform", platform));
+    await audit(c, "version.delete", `version:${version}/${platform}`);
+    return { ok: true };
+  },
+
   // ---- licenses ----
   async create_license(c) {
     const workspaceId = str(c.p, "workspaceId");

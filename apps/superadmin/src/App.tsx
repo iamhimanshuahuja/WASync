@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { LayoutDashboard, Users, Building2, Package, ScrollText, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Building2, Package, ScrollText, LogOut, Download } from "lucide-react";
 import { Badge } from "@wasync/ui/badge";
 import { Button } from "@wasync/ui/button";
 import { cn } from "@wasync/ui/utils";
@@ -14,12 +14,14 @@ import { WorkspacesPage } from "@/pages/Workspaces";
 import { WorkspacePage } from "@/pages/Workspace";
 import { PlansPage } from "@/pages/Plans";
 import { AuditPage } from "@/pages/Audit";
+import { DownloadsPage } from "@/pages/Downloads";
 
 const nav = [
   { path: "/", label: "Overview", icon: LayoutDashboard },
   { path: "/users", label: "Users", icon: Users },
   { path: "/workspaces", label: "Workspaces & licenses", icon: Building2 },
   { path: "/plans", label: "Plans", icon: Package },
+  { path: "/downloads", label: "Downloads", icon: Download },
   { path: "/audit", label: "Audit log", icon: ScrollText },
 ];
 
@@ -67,6 +69,7 @@ export function App() {
     path === "/workspaces" ? <WorkspacesPage /> :
     path === "/plans" ? <PlansPage /> :
     path === "/audit" ? <AuditPage /> :
+    path === "/downloads" ? <DownloadsPage /> :
     <OverviewPage />;
 
   return (

@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ArrowLeft, Copy, KeyRound, Plus, RefreshCw, Plug } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Copy, KeyRound, Plus, RefreshCw, Plug, Mail } from "lucide-react";
+import { emailShare, inviteText, latestByPlatform, listVersions, type AppVersion } from "@/lib/share";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wasync/ui/card";
 import { Input, Label } from "@wasync/ui/input";
 import { Button } from "@wasync/ui/button";
@@ -189,6 +190,8 @@ function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: bo
   const { msg, busy, run } = useAction(reload);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [hours, setHours] = useState("168");
+  const [builds, setBuilds] = useState<AppVersion[]>([]);
+  useEffect(() => { listVersions().then((v) => setBuilds(Object.values(latestByPlatform(v)) as AppVersion[])).catch(() => {}); }, []);
 
   const issue = () => run(async () => {
     setCode(await call<{ code: string; expiresAt: string }>("create_activation_code", { workspaceId: ws.id, validHours: Number(hours) }));
@@ -217,6 +220,15 @@ function DevicesCard({ ws, hasLicense, reload }: { ws: Workspace; hasLicense: bo
               <div className="mt-2 flex items-center gap-2">
                 <code className="break-all rounded bg-card px-3 py-1.5 font-mono text-base font-semibold tracking-wide">{code.code}</code>
                 <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(code.code)}><Copy className="h-3 w-3" /> Copy</Button>
+              </div>
+              <div className="mt-3 grid gap-1.5">
+                <span className="text-sm font-medium">Message with download link and key</span>
+                <pre className="whitespace-pre-wrap rounded bg-card p-2 font-mono text-xs">{inviteText({ links: builds, key: code.code, workspace: ws.name, expiresAt: code.expiresAt })}</pre>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(inviteText({ links: builds, key: code.code, workspace: ws.name, expiresAt: code.expiresAt }))}><Copy className="h-3 w-3" /> Copy message</Button>
+                  <a href={emailShare("Your WASync download and license key", inviteText({ links: builds, key: code.code, workspace: ws.name, expiresAt: code.expiresAt }))}><Button size="sm" variant="outline"><Mail className="h-3 w-3" /> Email</Button></a>
+                </div>
+                {!builds.length && <p className="text-xs text-muted-foreground">Publish a build on the Downloads page to include the download link.</p>}
               </div>
             </div>
           )}

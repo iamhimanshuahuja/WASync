@@ -19,6 +19,8 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [ ] Document attachments via WAHA `sendFile` (images and files may need WAHA Plus depending on the engine)
 - [x] Device activation with a one-time code from the superadmin portal → device token in keychain (Server settings → License)
 - [ ] Optional: activate by signing in with Supabase in the browser instead of a code
+- [x] Downloads page in the portal: publish builds per platform, share links (copy, WhatsApp, email), invite message with key
+- [x] Step-by-step campaign flow (recipients → message with live preview → review, test, start) and live progress
 - [ ] Update check against `application_versions`
 - [ ] Merge the original "master prompt" requirements
 

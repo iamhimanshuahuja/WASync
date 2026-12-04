@@ -54,7 +54,7 @@ export function App() {
   }
 
   const page =
-    path === "/campaigns" ? <CampaignsPage /> :
+    path === "/campaigns" ? <CampaignsPage worker={worker} /> :
     path === "/queue" ? <QueuePage worker={worker} /> :
     path === "/settings" ? <SettingsPage /> :
     path === "/about" ? <AboutPage /> :
