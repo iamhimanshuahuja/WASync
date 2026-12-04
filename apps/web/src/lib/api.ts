@@ -2,6 +2,7 @@
 //   LocalBackend - the Go app on 127.0.0.1 (cookie session + CSRF header)
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
+import * as cloud from "./cloud";
 import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, RecipientPage } from "./types";
 
 export class ApiError extends Error {
@@ -106,31 +107,72 @@ class LocalBackend implements Backend {
   exit = async (force: boolean) => void (await this.req("POST", "/api/app/exit", { force }));
 }
 
-// Cloud backend: same resource shapes, served by the cloud API with a
-// Supabase session. Implemented in roadmap phase 3.
+// Cloud backend: the same /api resources, served by the WASync cloud service
+// (apps/cloud-worker) with a Supabase sign-in and a chosen workspace.
 class CloudBackend implements Backend {
   readonly target = "cloud" as const;
-  private notYet<T>(): Promise<T> {
-    return Promise.reject(new ApiError(501, "The cloud workspace is not available yet. Use the desktop app."));
+  private mediaToken = "";
+
+  private async headers(extra: Record<string, string> = {}) {
+    return { ...extra, Authorization: `Bearer ${await cloud.token()}`, "X-WASync-Workspace": cloud.currentWorkspace() };
   }
-  status = () => this.notYet<AppStatus>();
-  subscribe() { return () => {}; }
-  campaigns = () => this.notYet<Campaign[]>();
-  createCampaign = () => this.notYet<Campaign>();
-  campaignAction = () => this.notYet<Campaign>();
-  campaign = () => this.notYet<Campaign>();
-  recipients = () => this.notYet<RecipientPage>();
-  lists = () => this.notYet<ContactList[]>();
-  createList = () => this.notYet<{ id: number }>();
-  importContacts = () => this.notYet<ImportResult>();
-  parseImport = () => this.notYet<ParsedSheet>();
-  uploadImage = () => this.notYet<Attachment>();
-  attachmentUrl = () => "";
-  sendTest = () => this.notYet<{ to: string; text: string }>();
-  templates = () => this.notYet<Template[]>();
-  createTemplate = () => this.notYet<{ id: number }>();
-  pauseAll = () => this.notYet<void>();
-  resumeAll = () => this.notYet<void>();
+
+  private async parse<T>(res: Response): Promise<T> {
+    const data = res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
+    if (res.status === 401) cloud.sessionExpired();
+    if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? res.statusText, data);
+    return data as T;
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers = await this.headers(body === undefined ? {} : { "Content-Type": "application/json" });
+    const res = await fetch(cloud.API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return this.parse<T>(res);
+  }
+
+  private async upload<T>(path: string, file: File): Promise<T> {
+    const fd = new FormData();
+    fd.append("file", file);
+    return this.parse<T>(await fetch(cloud.API_URL + path, { method: "POST", body: fd, headers: await this.headers() }));
+  }
+
+  status = async () => {
+    const s = await this.req<AppStatus & { mediaToken?: string }>("GET", "/api/status");
+    if (s.mediaToken) this.mediaToken = s.mediaToken;
+    return s;
+  };
+  // No server push in the cloud: poll the status every few seconds.
+  subscribe(onStatus: (s: WorkerStatus) => void, onError?: () => void) {
+    let stopped = false;
+    const tick = () => this.status().then((s) => !stopped && onStatus(s.worker), () => !stopped && onError?.());
+    tick();
+    const t = setInterval(tick, 4000);
+    return () => { stopped = true; clearInterval(t); };
+  }
+  campaigns = () => this.req<Campaign[]>("GET", "/api/campaigns");
+  createCampaign = (c: Partial<Campaign>) => this.req<Campaign>("POST", "/api/campaigns", { ...c, mode: "cloud" });
+  campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
+  campaign = (id: number) => this.req<Campaign>("GET", `/api/campaigns/${id}`);
+  recipients = (id: number, o: { status?: string; q?: string; limit?: number; offset?: number } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "") p.set(k, String(v));
+    return this.req<RecipientPage>("GET", `/api/campaigns/${id}/recipients?${p}`);
+  };
+  lists = () => this.req<ContactList[]>("GET", "/api/lists");
+  createList = (name: string) => this.req<{ id: number }>("POST", "/api/lists", { name });
+  importContacts = (listId: number, consentSource: string, contacts: ImportContact[], defaultCountryCode = "") =>
+    this.req<ImportResult>("POST", `/api/lists/${listId}/contacts`, { consentSource, contacts, defaultCountryCode });
+  parseImport = (file: File) => this.upload<ParsedSheet>("/api/import/parse", file);
+  uploadImage = (file: File) => this.upload<Attachment>("/api/attachments", file);
+  // <img> can't send the bearer token, so image links carry a short-lived
+  // workspace-bound token from /api/status.
+  attachmentUrl = (id: number) =>
+    `${cloud.API_URL}/api/attachments/${id}?${new URLSearchParams({ ws: cloud.currentWorkspace(), mt: this.mediaToken })}`;
+  sendTest = (t: TestMessageInput) => this.req<{ to: string; text: string }>("POST", "/api/test-message", t);
+  templates = () => this.req<Template[]>("GET", "/api/templates");
+  createTemplate = (name: string, body: string) => this.req<{ id: number }>("POST", "/api/templates", { name, body });
+  pauseAll = async () => void (await this.req("POST", "/api/queue/pause"));
+  resumeAll = async () => void (await this.req("POST", "/api/queue/resume"));
 }
 
 export const backend: Backend = __WASYNC_TARGET__ === "cloud" ? new CloudBackend() : new LocalBackend();

@@ -120,7 +120,9 @@ export function CampaignsPage({ worker }: { worker?: WorkerStatus | null }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Campaigns</h1>
-          <p className="text-sm text-muted-foreground">Sending happens on this computer while WASync is running, even with this tab closed.</p>
+          <p className="text-sm text-muted-foreground">{backend.target === "cloud"
+            ? "Sending happens in the WASync cloud, even when your computer is off."
+            : "Sending happens on this computer while WASync is running, even with this tab closed."}</p>
         </div>
         {!creating && <Button onClick={() => { setFlash(null); setCreating(true); }}><Plus className="h-4 w-4" /> New campaign</Button>}
       </div>

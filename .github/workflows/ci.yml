@@ -36,6 +36,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/test-supabase.sh
+      - uses: actions/setup-go@v5
+        with: { go-version-file: apps/cloud-worker/go.mod, cache-dependency-path: apps/cloud-worker/go.sum }
+      - name: Cloud service tests
+        working-directory: apps/cloud-worker
+        env: { WASYNC_TEST_DATABASE_URL: "postgres://postgres:postgres@localhost:5432/postgres" }
+        run: go vet ./... && go test -race ./...
 
   package:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')

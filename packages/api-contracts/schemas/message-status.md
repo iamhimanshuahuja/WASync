@@ -13,3 +13,7 @@
 On start-up every implementation MUST move `sending` rows to `unknown`.
 Only errors proving the request did not reach WAHA (connection refused, DNS
 failure, HTTP 429) may return a row to `pending`.
+
+The cloud worker (`apps/cloud-worker`) has no single "start-up": it holds a
+lease per workspace while sending, and any `sending` row whose workspace lease
+has expired (the worker died mid-send) is moved to `unknown` the same way.

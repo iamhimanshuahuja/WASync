@@ -414,7 +414,7 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
                 <dt className="text-muted-foreground">Recipients</dt><dd>{contacts.length}{source === "file" ? ` from ${fileName}` : " pasted numbers"}</dd>
                 <dt className="text-muted-foreground">Image</dt><dd>{image ? image.fileName : "None"}</dd>
                 <dt className="text-muted-foreground">Speed</dt><dd>{sp.label} ({sp.min}–{sp.max} s apart)</dd>
-                <dt className="text-muted-foreground">Takes</dt><dd>{duration(contacts.length, sp.min, sp.max)}, while this computer is on</dd>
+                <dt className="text-muted-foreground">Takes</dt><dd>{duration(contacts.length, sp.min, sp.max)}{backend.target === "cloud" ? ", in the cloud" : ", while this computer is on"}</dd>
               </dl>
               <div className="grid gap-1.5 rounded-md border border-border p-3">
                 <Label htmlFor="tp">Send yourself a test first</Label>

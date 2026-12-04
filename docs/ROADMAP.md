@@ -26,11 +26,14 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 
 ## Phase 3 – Cloud web app (commercial)
 
-- [ ] Cloud API (same resources as local API) with Supabase auth
-- [ ] `CloudBackend` in `apps/web`
-- [ ] Cloud worker with campaign leases (Go, reusing queue/waha/campaigns packages over Postgres)
-- [ ] Optional cloud sync with explicit consent
-- [ ] Netlify deployment
+- [x] Cloud API (same resources as local API) with Supabase auth and a workspace header (`apps/cloud-worker`, `packages/api-contracts/openapi/cloud-api.md`)
+- [x] `cloud_*` workspace tables with member read access, shared quota via `reserve_quota_ws`/`settle_quota_ws` (`supabase/tests/cloud_test.sql`)
+- [x] `CloudBackend` in `apps/web`: sign-in, password reset, workspace switcher, polling status, signed image links
+- [x] Cloud worker with workspace leases (Go, reusing `pkg/{waha,importer,message}` over Postgres); tests for outcomes, recovery, leases across 4 workers, quota, pause
+- [x] Docker image (web app + API + sender) and `deploy/cloud` Compose with Caddy HTTPS
+- [ ] Deploy: Supabase project, server/domain, superadmin portal hosting
+- [ ] Optional cloud sync of desktop data with explicit consent
+- [ ] Delivery/read receipts via WAHA webhooks for cloud campaigns
 
 ## Phase 4 – Superadmin portal (commercial)
 
@@ -39,7 +42,7 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [x] Plans, licenses (assign, edit, suspend, renew period), per-license quota overrides
 - [x] Devices: one-time activation codes, rename, revoke; usage chart; audit log
 - [x] Service-role edge function (`supabase/functions/admin`) that always writes `audit_log`
-- [ ] Application versions management
+- [x] Application versions management (Downloads page)
 - [ ] Hosted deployment (Netlify + `ADMIN_ALLOWED_ORIGINS`) and MFA for operators
 
 ## Phase 5 – Open-source release (if chosen)

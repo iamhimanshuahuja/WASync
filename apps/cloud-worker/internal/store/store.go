@@ -588,8 +588,11 @@ func (s *Store) Status(ctx context.Context, ws string, loc *time.Location) (Work
 	if paused {
 		st.State, st.Detail = "paused", "all campaigns paused"
 	}
-	if st.State == "idle" && st.ActiveCampaign > 0 {
+	switch {
+	case st.State == "idle" && st.ActiveCampaign > 0:
 		st.State = "processing"
+	case st.State == "processing" && st.ActiveCampaign == 0: // last campaign just finished
+		st.State = "idle"
 	}
 	if upd != nil {
 		st.UpdatedAt = upd.UnixMilli()

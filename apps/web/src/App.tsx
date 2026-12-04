@@ -15,6 +15,7 @@ import { QueuePage } from "@/pages/Queue";
 import { SettingsPage } from "@/pages/Settings";
 import { AboutPage } from "@/pages/About";
 import { ExitPage } from "@/pages/Exit";
+import { CloudGate, WorkspaceMenu, type CloudContext } from "@/components/CloudGate";
 
 const nav = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -25,6 +26,10 @@ const nav = [
 ];
 
 export function App() {
+  return __WASYNC_TARGET__ === "cloud" ? <CloudGate>{(c) => <Main cloud={c} />}</CloudGate> : <Main />;
+}
+
+function Main({ cloud }: { cloud?: CloudContext }) {
   const path = usePath();
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -83,12 +88,13 @@ export function App() {
             </a>
           ))}
         </nav>
+        {cloud && <WorkspaceMenu ctx={cloud} />}
       </aside>
       <main className="flex-1">
         <header className="flex flex-wrap items-center gap-3 border-b border-border bg-card px-6 py-3">
           {worker && <Badge tone={stateTone(worker.state)}>{stateLabel[worker.state]}</Badge>}
           {worker?.detail && <span className="text-sm text-muted-foreground">{worker.detail}</span>}
-          {disconnected && <Badge tone="warning">Reconnecting to local app…</Badge>}
+          {disconnected && <Badge tone="warning">{cloud ? "Reconnecting…" : "Reconnecting to local app…"}</Badge>}
           {lic && needsActivation(lic) && !askKey && (
             <Button size="sm" variant="outline" onClick={() => setAskKey(true)}>Not activated · Enter license key</Button>
           )}
@@ -100,7 +106,15 @@ export function App() {
             )}
           </div>
         </header>
-        <div className="mx-auto max-w-5xl p-6">{page}</div>
+        <div className="mx-auto max-w-5xl p-6">
+          {cloud && !cloud.workspace.wahaConnected && (
+            <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">WhatsApp isn't connected for {cloud.workspace.name} yet. Your WASync administrator sets it up; until then messages wait in the queue.</p>
+          )}
+          {cloud && (!cloud.workspace.license || cloud.workspace.license.status !== "active") && (
+            <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">This workspace has no active license, so nothing will be sent. Contact your WASync administrator.</p>
+          )}
+          {page}
+        </div>
       </main>
       {lic && askKey && (
         <ActivationDialog lic={lic} onLater={() => setAskKey(false)}

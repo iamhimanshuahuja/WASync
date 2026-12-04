@@ -16,7 +16,10 @@ export default defineConfig(({ mode }) => ({
     sourcemap: mode === "cloud",
   },
   server: {
-    // `npm run dev` proxies to a running local app (start it with --no-browser).
-    proxy: { "/api": "http://127.0.0.1:18765", "/auth": "http://127.0.0.1:18765" },
+    // `npm run dev` proxies to a running local app (start it with --no-browser);
+    // `npm run dev:cloud` to the cloud service (apps/cloud-worker, :8080).
+    proxy: mode === "cloud"
+      ? { "/api": "http://127.0.0.1:8080" }
+      : { "/api": "http://127.0.0.1:18765", "/auth": "http://127.0.0.1:18765" },
   },
 }));

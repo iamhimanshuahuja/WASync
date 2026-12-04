@@ -14,7 +14,9 @@ export function DashboardPage({ worker }: { worker: WorkerStatus | null }) {
       <div>
         <h1 className="text-2xl font-semibold">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Campaigns run in the background on this computer. Closing the browser does not stop them; shutting the computer down or letting it sleep does.
+          {backend.target === "cloud"
+            ? "Campaigns run in the WASync cloud. You can close this tab or turn your computer off; sending continues."
+            : "Campaigns run in the background on this computer. Closing the browser does not stop them; shutting the computer down or letting it sleep does."}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">

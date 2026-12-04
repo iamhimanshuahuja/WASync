@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+!apps/local-app/internal/webui/dist
+.git
+.local-e2e
+apps/local-app/.devdata
+apps/local-app/bin
+apps/cloud-worker/bin
+**/.env
+**/.env.*

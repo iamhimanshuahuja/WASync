@@ -1,0 +1,4 @@
+{$WASYNC_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy wasync:8080
+}

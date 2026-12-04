@@ -1,0 +1,22 @@
+# WASync web app + cloud sender on one server (e.g. next to WAHA), with HTTPS by Caddy.
+#   cp .env.example .env   # fill in, then:
+#   docker compose up -d
+services:
+  wasync:
+    image: ${WASYNC_IMAGE:-wasync-cloud:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WASYNC_ADDR: ":8080"
+      WASYNC_WEB_DIR: /web
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      WASYNC_DOMAIN: ${WASYNC_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:

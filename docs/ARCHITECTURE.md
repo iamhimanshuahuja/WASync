@@ -48,7 +48,7 @@ WASync/
       assets/             icons
     web/                  React UI. --mode desktop → embedded; --mode cloud → Netlify   [open core + commercial adapter]
     superadmin/           operator portal (React + Supabase Auth, `admin` edge function) [commercial]
-    cloud-worker/         cloud queue (planned)                                        [commercial]
+    cloud-worker/         web app API + cloud sender (Go, Postgres, workspace leases)  [commercial]
   packages/
     api-contracts/        OpenAPI + JSON Schema + message-status contract              [open core]
     ui/                   shared shadcn-style components + design tokens (web + superadmin)
@@ -139,7 +139,7 @@ Files: `settings.json`, `license.json` (cached plan details, no secrets), `wasyn
 - **Supabase = control plane**: auth, workspaces, plans, licenses, devices, quota reservations, usage, app versions, superadmin + audit log. RLS on every table; quota functions are `security definer` and callable only by the service role via edge functions.
 - **Local = data plane by default**: contacts, content and history stay in SQLite.
 - Optional cloud sync requires `workspaces.cloud_sync = true` (explicit consent) – not built yet.
-- **One owner per campaign**: `campaigns.mode` is `local` or `cloud`. The local worker only selects `mode='local'`; the cloud worker will only select `mode='cloud'` and claim with a lease. The local API refuses to create `cloud` campaigns.
+- **One owner per campaign**: `campaigns.mode` is `local` or `cloud`. The local worker only selects `mode='local'`; the cloud worker (`apps/cloud-worker`) only sends `cloud_campaigns` and leases one workspace at a time. The local API refuses to create `cloud` campaigns.
 
 ## 9. Licensing (`internal/license`)
 
