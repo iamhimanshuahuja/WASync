@@ -31,6 +31,9 @@ func (f *fakeSender) SendText(_ context.Context, chatID, text, _ string) (string
 	f.sent = append(f.sent, chatID+"|"+text)
 	return "id-" + chatID, nil
 }
+func (f *fakeSender) SendImage(ctx context.Context, chatID, caption string, img waha.Media, key string) (string, error) {
+	return f.SendText(ctx, chatID, "[img:"+img.FileName+"]"+caption, key)
+}
 func (f *fakeSender) Ping(context.Context) error { return f.pingErr }
 
 type fakeAuth struct {

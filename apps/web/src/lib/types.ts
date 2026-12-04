@@ -66,6 +66,7 @@ export interface Campaign {
   mode: CampaignMode;
   minDelayMs: number;
   maxDelayMs: number;
+  attachmentId?: number;
   createdAt: number;
   startedAt?: number;
   completedAt?: number;
@@ -101,3 +102,9 @@ export interface LicenseView {
 }
 
 export const needsActivation = (l: LicenseView) => l.edition === "cloud" && (!l.activated || l.revoked);
+
+export interface ImportContact { phone: string; name: string; attributes?: Record<string, string> }
+export interface ImportResult { imported: number; errors: { index: number; error: string }[] }
+export interface ParsedSheet { headers: string[]; rows: string[][]; total: number }
+export interface Attachment { id: number; fileName: string; mimeType: string; size: number }
+export interface TestMessageInput { phone: string; defaultCountryCode: string; body: string; name?: string; attributes?: Record<string, string>; attachmentId?: number }

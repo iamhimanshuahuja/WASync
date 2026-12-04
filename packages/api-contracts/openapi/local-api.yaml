@@ -57,7 +57,7 @@ paths:
     post: { security: [{ session: [], csrf: [] }], summary: Forget the device token, responses: { "200": { description: ok } } }
   /api/campaigns:
     get: { summary: List campaigns, responses: { "200": { description: Campaign[] } } }
-    post: { security: [{ session: [], csrf: [] }], summary: Create draft (mode local), responses: { "201": { description: Campaign }, "403": { description: "license_required: activate with a license key first (cloud edition)" } } }
+    post: { security: [{ session: [], csrf: [] }], summary: "Create draft (mode local); attachmentId sends that image with the message as caption", responses: { "201": { description: Campaign }, "403": { description: "license_required: activate with a license key first (cloud edition)" } } }
   /api/campaigns/{id}:
     get: { summary: Get campaign, responses: { "200": { description: Campaign }, "404": { description: not found } } }
   /api/campaigns/{id}/{action}:
@@ -66,7 +66,15 @@ paths:
     get: { summary: Contact lists, responses: { "200": { description: ok } } }
     post: { security: [{ session: [], csrf: [] }], summary: Create list, responses: { "201": { description: ok } } }
   /api/lists/{id}/contacts:
-    post: { security: [{ session: [], csrf: [] }], summary: "Import contacts {consentSource, contacts[]}", responses: { "200": { description: "{imported, errors[]}" } } }
+    post: { security: [{ session: [], csrf: [] }], summary: "Import contacts {consentSource, contacts[{phone, name, attributes}], defaultCountryCode?}. Phones are normalised to E.164 (+, 00, trunk 0, default country code)", responses: { "200": { description: "{imported, errors[{index, error}]}" } } }
+  /api/import/parse:
+    post: { security: [{ session: [], csrf: [] }], summary: "multipart field file (.csv, .tsv, .txt, .xlsx, .xlsm; max 20 MB, 50 000 rows) -> {headers[], rows[][], total}. First row is the header unless it looks like data", responses: { "200": { description: ok }, "400": { description: unsupported or unreadable file } } }
+  /api/attachments:
+    post: { security: [{ session: [], csrf: [] }], summary: "multipart field file: JPEG, PNG or WebP up to 5 MB, stored in <data>/attachments", responses: { "201": { description: "{id, fileName, mimeType, size}" }, "400": { description: not a supported image }, "413": { description: too large } } }
+  /api/attachments/{id}:
+    get: { summary: The stored image (dashboard preview), responses: { "200": { description: image }, "404": { description: not found } } }
+  /api/test-message:
+    post: { security: [{ session: [], csrf: [] }], summary: "Send now to one number {phone, defaultCountryCode?, body, name?, attributes?, attachmentId?}; counts towards quota", responses: { "200": { description: "{to, messageId, text}" }, "403": { description: license_required or quota exhausted }, "502": { description: WAHA error } } }
   /api/templates:
     get: { summary: Templates, responses: { "200": { description: ok } } }
     post: { security: [{ session: [], csrf: [] }], summary: Create template, responses: { "201": { description: ok } } }

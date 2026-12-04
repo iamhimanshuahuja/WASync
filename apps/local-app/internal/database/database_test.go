@@ -2,7 +2,10 @@ package database
 
 import (
 	"context"
+	"io/fs"
 	"testing"
+
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/migrations"
 )
 
 func TestOpenMigratesIdempotently(t *testing.T) {
@@ -28,7 +31,8 @@ func TestOpenMigratesIdempotently(t *testing.T) {
 	defer db.Close()
 	var n int
 	db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 2 {
-		t.Fatalf("expected 2 applied migrations, got %d", n)
+	files, _ := fs.Glob(migrations.FS, "*.sql")
+	if n != len(files) || n < 3 {
+		t.Fatalf("expected %d applied migrations, got %d", len(files), n)
 	}
 }

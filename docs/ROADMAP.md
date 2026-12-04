@@ -11,10 +11,12 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [ ] Code signing (Windows certificate, Apple Developer ID + notarization secrets)
 - [ ] Proper icon set (monochrome template icon for the macOS menu bar)
 - [ ] Desktop notifications (campaign finished, queue paused)
-- [ ] CSV/XLSX import with column mapping; contact & suppression management screens
+- [x] CSV/TSV/XLSX import with column mapping (extra columns become `{{attr.x}}`), pasted number lists, default country code
+- [ ] Contact & suppression management screens
 - [ ] Per-message history view and CSV export
 - [ ] WAHA webhook/ack polling → `delivery_events` (delivered/read)
-- [ ] Attachments (image/document) via WAHA `sendImage`/`sendFile`
+- [x] Image attachments (JPEG/PNG/WebP ≤ 5 MB) via WAHA `sendImage`, message as caption; "Send test message" before starting
+- [ ] Document attachments via WAHA `sendFile` (images and files may need WAHA Plus depending on the engine)
 - [x] Device activation with a one-time code from the superadmin portal → device token in keychain (Server settings → License)
 - [ ] Optional: activate by signing in with Supabase in the browser instead of a code
 - [ ] Update check against `application_versions`

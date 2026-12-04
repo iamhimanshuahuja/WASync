@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,11 +21,13 @@ import (
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/campaigns"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/config"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/credentials"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/importer"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/license"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/queue"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/retention"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/security"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/server"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
 )
 
 type Deps struct {
@@ -143,6 +146,10 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 	})
 	authed.HandleFunc("GET /api/lists", d.lists)
 	authed.HandleFunc("POST /api/lists/{id}/contacts", d.importContacts)
+	authed.HandleFunc("POST /api/import/parse", d.parseImport)
+	authed.HandleFunc("POST /api/attachments", d.uploadAttachment)
+	authed.HandleFunc("GET /api/attachments/{id}", d.getAttachment)
+	authed.HandleFunc("POST /api/test-message", d.testMessage)
 	authed.HandleFunc("POST /api/templates", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Name, Body string }
 		if !decode(w, r, &in) {
@@ -422,6 +429,8 @@ func (d *Deps) importContacts(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ConsentSource string              `json:"consentSource"`
 		Contacts      []campaigns.Contact `json:"contacts"`
+		// Added to national numbers without a country code, e.g. "91".
+		DefaultCountryCode string `json:"defaultCountryCode"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -437,6 +446,12 @@ func (d *Deps) importContacts(w http.ResponseWriter, r *http.Request) {
 	var imported int
 	errs := []rowErr{}
 	for i, c := range in.Contacts {
+		phone, err := campaigns.NormalizePhone(c.Phone, in.DefaultCountryCode)
+		if err != nil {
+			errs = append(errs, rowErr{i, fmt.Sprintf("%q: %v", c.Phone, err)})
+			continue
+		}
+		c.Phone = phone
 		if _, err := d.Campaigns.UpsertContact(r.Context(), id, c, in.ConsentSource); err != nil {
 			errs = append(errs, rowErr{i, err.Error()})
 			continue
@@ -444,6 +459,123 @@ func (d *Deps) importContacts(w http.ResponseWriter, r *http.Request) {
 		imported++
 	}
 	writeJSON(w, 200, map[string]any{"imported": imported, "errors": errs})
+}
+
+// readUpload reads one multipart file field, capped at max bytes.
+func readUpload(w http.ResponseWriter, r *http.Request, max int64) (name string, data []byte, ok bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, 400, "upload a file in the \"file\" field (max "+strconv.FormatInt(max>>20, 10)+" MB)")
+		return "", nil, false
+	}
+	defer f.Close()
+	data, err = io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return "", nil, false
+	}
+	if int64(len(data)) > max {
+		writeErr(w, 413, "file is larger than "+strconv.FormatInt(max>>20, 10)+" MB")
+		return "", nil, false
+	}
+	return hdr.Filename, data, true
+}
+
+// parseImport turns an uploaded CSV/Excel file into headers + rows; the
+// dashboard maps columns and then calls POST /api/lists/{id}/contacts.
+func (d *Deps) parseImport(w http.ResponseWriter, r *http.Request) {
+	name, data, ok := readUpload(w, r, 20<<20)
+	if !ok {
+		return
+	}
+	sheet, err := importer.Parse(name, data)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, sheet)
+}
+
+func (d *Deps) uploadAttachment(w http.ResponseWriter, r *http.Request) {
+	name, data, ok := readUpload(w, r, campaigns.MaxImageBytes)
+	if !ok {
+		return
+	}
+	a, err := d.Campaigns.SaveImage(r.Context(), filepath.Join(d.DataDir, "attachments"), name, data)
+	if errors.Is(err, campaigns.ErrUnsupportedImage) {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	respondCode(w, 201, a, err)
+}
+
+// getAttachment serves an uploaded image for the dashboard preview.
+func (d *Deps) getAttachment(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := d.Campaigns.GetAttachment(r.Context(), id)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", a.MimeType)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, a.LocalPath)
+}
+
+// testMessage sends the message (and image) to one number immediately.
+func (d *Deps) testMessage(w http.ResponseWriter, r *http.Request) {
+	if !d.licensed(w) {
+		return
+	}
+	var in struct {
+		Phone              string            `json:"phone"`
+		DefaultCountryCode string            `json:"defaultCountryCode"`
+		Body               string            `json:"body"`
+		Name               string            `json:"name"`
+		Attributes         map[string]string `json:"attributes"`
+		AttachmentID       int64             `json:"attachmentId"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	phone, err := campaigns.NormalizePhone(in.Phone, in.DefaultCountryCode)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	text := campaigns.Render(in.Body, in.Name, in.Attributes)
+	var img *waha.Media
+	if in.AttachmentID > 0 {
+		a, err := d.Campaigns.GetAttachment(r.Context(), in.AttachmentID)
+		if err != nil {
+			writeErr(w, 400, "attachment not found")
+			return
+		}
+		data, err := os.ReadFile(a.LocalPath)
+		if err != nil {
+			writeErr(w, 500, "attachment missing: "+err.Error())
+			return
+		}
+		img = &waha.Media{FileName: a.FileName, MimeType: a.MimeType, Data: data}
+	} else if strings.TrimSpace(text) == "" {
+		writeErr(w, 400, "the message is empty")
+		return
+	}
+	id, err := d.Worker.SendTest(r.Context(), waha.ChatID(phone), text, img)
+	if err != nil {
+		code := 502
+		switch {
+		case errors.Is(err, license.ErrQuota), errors.Is(err, license.ErrExpired), errors.Is(err, license.ErrNotActive):
+			code = 403
+		}
+		writeErr(w, code, "test message not sent: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"to": phone, "messageId": id, "text": text})
 }
 
 func (d *Deps) exit(w http.ResponseWriter, r *http.Request) {

@@ -103,6 +103,8 @@ type Campaign struct {
 	Mode        string `json:"mode"`
 	MinDelayMs  int64  `json:"minDelayMs"`
 	MaxDelayMs  int64  `json:"maxDelayMs"`
+	// Optional image sent with the message (the message becomes its caption).
+	AttachmentID int64 `json:"attachmentId,omitempty"`
 	CreatedAt   int64  `json:"createdAt"`
 	StartedAt   *int64 `json:"startedAt,omitempty"`
 	CompletedAt *int64 `json:"completedAt,omitempty"`
@@ -128,18 +130,38 @@ func (s *Service) Create(ctx context.Context, c Campaign) (int64, error) {
 	if c.Mode == "" {
 		c.Mode = "local"
 	}
+	var att any
+	if c.AttachmentID > 0 {
+		if _, err := s.GetAttachment(ctx, c.AttachmentID); err != nil {
+			return 0, errors.New("attachment not found")
+		}
+		att = c.AttachmentID
+	}
 	now := s.now()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	var id int64
-	err := s.DB.QueryRowContext(ctx, `INSERT INTO campaigns(name,template_id,list_id,mode,min_delay_ms,max_delay_ms,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?) RETURNING id`, c.Name, c.TemplateID, c.ListID, c.Mode, c.MinDelayMs, c.MaxDelayMs, now, now).Scan(&id)
-	return id, err
+	err = tx.QueryRowContext(ctx, `INSERT INTO campaigns(name,template_id,list_id,mode,min_delay_ms,max_delay_ms,attachment_id,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, c.Name, c.TemplateID, c.ListID, c.Mode, c.MinDelayMs, c.MaxDelayMs, att, now, now).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	if att != nil { // keep the file for as long as the campaign exists
+		if _, err := tx.ExecContext(ctx, `UPDATE attachments SET temporary=0, campaign_id=? WHERE id=?`, id, att); err != nil {
+			return 0, err
+		}
+	}
+	return id, tx.Commit()
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Campaign, error) {
 	var c Campaign
 	err := s.DB.QueryRowContext(ctx, `SELECT id,name,COALESCE(template_id,0),COALESCE(list_id,0),status,mode,
-		min_delay_ms,max_delay_ms,created_at,started_at,completed_at FROM campaigns WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.TemplateID, &c.ListID, &c.Status, &c.Mode, &c.MinDelayMs, &c.MaxDelayMs, &c.CreatedAt, &c.StartedAt, &c.CompletedAt)
+		min_delay_ms,max_delay_ms,COALESCE(attachment_id,0),created_at,started_at,completed_at FROM campaigns WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.TemplateID, &c.ListID, &c.Status, &c.Mode, &c.MinDelayMs, &c.MaxDelayMs, &c.AttachmentID, &c.CreatedAt, &c.StartedAt, &c.CompletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}

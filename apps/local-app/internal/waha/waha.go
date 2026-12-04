@@ -13,6 +13,7 @@ package waha
 
 import (
 	"bytes"
+	"encoding/base64"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,7 +63,15 @@ func (e *SendError) Unwrap() error { return e.Err }
 // Sender is what the queue depends on; tests use a fake.
 type Sender interface {
 	SendText(ctx context.Context, chatID, text, idempotencyKey string) (messageID string, err error)
+	SendImage(ctx context.Context, chatID, caption string, img Media, idempotencyKey string) (messageID string, err error)
 	Ping(ctx context.Context) error
+}
+
+// Media is a file sent inline (base64) to WAHA.
+type Media struct {
+	FileName string
+	MimeType string
+	Data     []byte
 }
 
 type Client struct {
@@ -107,6 +116,25 @@ func (c *Client) SendText(ctx context.Context, chatID, text, _ string) (string, 
 	resp, err := c.do(ctx, http.MethodPost, "/api/sendText", map[string]string{
 		"session": c.Session, "chatId": chatID, "text": text,
 	})
+	return result(resp, err)
+}
+
+// SendImage calls POST /api/sendImage with the file inline as base64 and the
+// text as caption. Some WAHA editions only send media in WAHA Plus; WAHA
+// then answers 4xx and the message is marked failed with WAHA's reason.
+func (c *Client) SendImage(ctx context.Context, chatID, caption string, img Media, _ string) (string, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/api/sendImage", map[string]any{
+		"session": c.Session, "chatId": chatID, "caption": caption,
+		"file": map[string]string{
+			"mimetype": img.MimeType, "filename": img.FileName,
+			"data": base64.StdEncoding.EncodeToString(img.Data),
+		},
+	})
+	return result(resp, err)
+}
+
+// result classifies a send response (see the package comment).
+func result(resp *http.Response, err error) (string, error) {
 	if err != nil {
 		return "", &SendError{Outcome: classifyTransport(err), Err: err}
 	}

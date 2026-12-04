@@ -2,7 +2,7 @@
 //   LocalBackend - the Go app on 127.0.0.1 (cookie session + CSRF header)
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
-import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView } from "./types";
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
@@ -19,7 +19,11 @@ export interface Backend {
   campaignAction(id: number, action: "start" | "pause" | "resume" | "cancel"): Promise<Campaign>;
   lists(): Promise<ContactList[]>;
   createList(name: string): Promise<{ id: number }>;
-  importContacts(listId: number, consentSource: string, contacts: { phone: string; name: string }[]): Promise<{ imported: number; errors: { index: number; error: string }[] }>;
+  importContacts(listId: number, consentSource: string, contacts: ImportContact[], defaultCountryCode?: string): Promise<ImportResult>;
+  parseImport(file: File): Promise<ParsedSheet>;
+  uploadImage(file: File): Promise<Attachment>;
+  attachmentUrl(id: number): string;
+  sendTest(t: TestMessageInput): Promise<{ to: string; text: string }>;
   templates(): Promise<Template[]>;
   createTemplate(name: string, body: string): Promise<{ id: number }>;
   pauseAll(): Promise<void>;
@@ -66,8 +70,20 @@ class LocalBackend implements Backend {
   campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
   lists = () => this.req<ContactList[]>("GET", "/api/lists");
   createList = (name: string) => this.req<{ id: number }>("POST", "/api/lists", { name });
-  importContacts = (listId: number, consentSource: string, contacts: { phone: string; name: string }[]) =>
-    this.req<{ imported: number; errors: { index: number; error: string }[] }>("POST", `/api/lists/${listId}/contacts`, { consentSource, contacts });
+  importContacts = (listId: number, consentSource: string, contacts: ImportContact[], defaultCountryCode = "") =>
+    this.req<ImportResult>("POST", `/api/lists/${listId}/contacts`, { consentSource, contacts, defaultCountryCode });
+  private async upload<T>(path: string, file: File): Promise<T> {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(path, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-WASync-CSRF": await this.token() } });
+    const data = res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
+    if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? res.statusText, data);
+    return data as T;
+  }
+  parseImport = (file: File) => this.upload<ParsedSheet>("/api/import/parse", file);
+  uploadImage = (file: File) => this.upload<Attachment>("/api/attachments", file);
+  attachmentUrl = (id: number) => `/api/attachments/${id}`;
+  sendTest = (t: TestMessageInput) => this.req<{ to: string; text: string }>("POST", "/api/test-message", t);
   templates = () => this.req<Template[]>("GET", "/api/templates");
   createTemplate = (name: string, body: string) => this.req<{ id: number }>("POST", "/api/templates", { name, body });
   pauseAll = async () => void (await this.req("POST", "/api/queue/pause"));
@@ -96,7 +112,11 @@ class CloudBackend implements Backend {
   campaignAction = () => this.notYet<Campaign>();
   lists = () => this.notYet<ContactList[]>();
   createList = () => this.notYet<{ id: number }>();
-  importContacts = () => this.notYet<{ imported: number; errors: { index: number; error: string }[] }>();
+  importContacts = () => this.notYet<ImportResult>();
+  parseImport = () => this.notYet<ParsedSheet>();
+  uploadImage = () => this.notYet<Attachment>();
+  attachmentUrl = () => "";
+  sendTest = () => this.notYet<{ to: string; text: string }>();
   templates = () => this.notYet<Template[]>();
   createTemplate = () => this.notYet<{ id: number }>();
   pauseAll = () => this.notYet<void>();

@@ -12,9 +12,12 @@ package queue
 
 import (
 	"context"
+	crand "crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"math/rand/v2"
+	"os"
 	"sync"
 	"time"
 
@@ -147,6 +150,8 @@ type job struct {
 	id, campaignID int64
 	chatID, body   string
 	key            string
+	// Optional image (campaign attachment).
+	attPath, attName, attMime string
 	attempts       int
 	minDelay       int64
 	maxDelay       int64
@@ -193,6 +198,17 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 		}
 	}
 
+	// Load the image before reserving quota: a missing file is a permanent
+	// failure of this message, not something to retry.
+	var img *waha.Media
+	if j.attPath != "" {
+		data, err := os.ReadFile(j.attPath)
+		if err != nil {
+			return true, w.finish(ctx, j.id, "failed", "", "attachment missing: "+err.Error())
+		}
+		img = &waha.Media{FileName: j.attName, MimeType: j.attMime, Data: data}
+	}
+
 	auth := w.auth()
 	resID, err := auth.Reserve(ctx, j.key)
 	if err != nil {
@@ -212,7 +228,7 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 	// The send itself is not tied to ctx: if the app is quitting mid-request
 	// we still want to record the outcome rather than abandon it.
 	sendCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	msgID, sendErr := w.sender().SendText(sendCtx, j.chatID, j.body, j.key)
+	msgID, sendErr := send(sendCtx, w.sender(), j.chatID, j.body, img, j.key)
 	cancel()
 
 	if sendErr == nil {
@@ -253,14 +269,48 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 	}
 }
 
+func send(ctx context.Context, s waha.Sender, chatID, text string, img *waha.Media, key string) (string, error) {
+	if img != nil {
+		return s.SendImage(ctx, chatID, text, *img, key)
+	}
+	return s.SendText(ctx, chatID, text, key)
+}
+
+// SendTest sends one message right away, outside any campaign, so the user
+// can check text, variables and image on their own phone. It goes through the
+// same quota reservation as campaign messages.
+func (w *Worker) SendTest(ctx context.Context, chatID, text string, img *waha.Media) (string, error) {
+	rnd := make([]byte, 8)
+	_, _ = crand.Read(rnd)
+	key := "test-" + hex.EncodeToString(rnd)
+	auth := w.auth()
+	resID, err := auth.Reserve(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	sendCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	id, err := send(sendCtx, w.sender(), chatID, text, img, key)
+	var se *waha.SendError
+	if err != nil && errors.As(err, &se) && se.Outcome != waha.Unknown {
+		_ = auth.Settle(context.Background(), resID, license.Released)
+	} else {
+		_ = auth.Settle(context.Background(), resID, license.Consumed)
+	}
+	return id, err
+}
+
 func (w *Worker) next(ctx context.Context) (job, error) {
 	var j job
 	err := w.db.QueryRowContext(ctx, `SELECT m.id, m.campaign_id, m.chat_id, COALESCE(m.body,''), m.idempotency_key,
-		m.attempts, c.min_delay_ms, c.max_delay_ms
+		m.attempts, c.min_delay_ms, c.max_delay_ms,
+		COALESCE(a.local_path,''), COALESCE(a.file_name,''), COALESCE(a.mime_type,'')
 		FROM messages m JOIN campaigns c ON c.id = m.campaign_id
+		LEFT JOIN attachments a ON a.id = c.attachment_id
 		WHERE c.status='running' AND c.mode='local' AND m.status='pending' AND m.next_attempt_at <= ?
 		ORDER BY c.started_at, m.id LIMIT 1`, w.now().UnixMilli()).
-		Scan(&j.id, &j.campaignID, &j.chatID, &j.body, &j.key, &j.attempts, &j.minDelay, &j.maxDelay)
+		Scan(&j.id, &j.campaignID, &j.chatID, &j.body, &j.key, &j.attempts, &j.minDelay, &j.maxDelay,
+			&j.attPath, &j.attName, &j.attMime)
 	return j, err
 }
 
