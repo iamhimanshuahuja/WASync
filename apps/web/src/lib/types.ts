@@ -108,3 +108,7 @@ export interface ImportResult { imported: number; errors: { index: number; error
 export interface ParsedSheet { headers: string[]; rows: string[][]; total: number }
 export interface Attachment { id: number; fileName: string; mimeType: string; size: number }
 export interface TestMessageInput { phone: string; defaultCountryCode: string; body: string; name?: string; attributes?: Record<string, string>; attachmentId?: number }
+
+export type RecipientStatus = "draft" | "pending" | "sending" | "sent" | "failed" | "unknown" | "skipped" | "cancelled";
+export interface Recipient { phone: string; name: string; status: RecipientStatus; error?: string; sentAt?: number; updatedAt: number }
+export interface RecipientPage { total: number; items: Recipient[] }

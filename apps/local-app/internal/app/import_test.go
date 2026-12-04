@@ -138,6 +138,13 @@ func TestImportTestMessageAndImageCampaign(t *testing.T) {
 	if code := c.json("POST", "/api/campaigns", map[string]any{"name": "C", "listId": list.ID, "templateId": tpl.ID, "mode": "local", "attachmentId": attID}, &camp); code != 201 && code != 200 || camp.AttachmentID != attID {
 		t.Fatalf("create campaign: %d %+v", code, camp)
 	}
+	var page struct {
+		Total int
+		Items []struct{ Phone, Name, Status string }
+	}
+	if code := c.json("GET", "/api/campaigns/"+jsonNum(camp.ID)+"/recipients", nil, &page); code != 200 || page.Total != 2 || page.Items[0].Status != "draft" {
+		t.Fatalf("draft recipients: %d %+v", code, page)
+	}
 	if code := c.json("POST", "/api/campaigns/"+jsonNum(camp.ID)+"/start", nil, nil); code != 200 {
 		t.Fatalf("start: %d", code)
 	}
@@ -148,6 +155,10 @@ func TestImportTestMessageAndImageCampaign(t *testing.T) {
 	got = calls()
 	if len(got) != 3 {
 		t.Fatalf("campaign sends: %+v", got)
+	}
+	time.Sleep(200 * time.Millisecond) // let the worker record the last send
+	if code := c.json("GET", "/api/campaigns/"+jsonNum(camp.ID)+"/recipients?status=sent&q=Ravi", nil, &page); code != 200 || page.Total != 1 || page.Items[0].Phone != "+447700900123" || page.Items[0].Status != "sent" {
+		t.Fatalf("sent recipients: %d %+v", code, page)
 	}
 	captions := map[string]string{}
 	for _, g := range got[1:] {

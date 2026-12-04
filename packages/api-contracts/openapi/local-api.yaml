@@ -60,6 +60,8 @@ paths:
     post: { security: [{ session: [], csrf: [] }], summary: "Create draft (mode local); attachmentId sends that image with the message as caption", responses: { "201": { description: Campaign }, "403": { description: "license_required: activate with a license key first (cloud edition)" } } }
   /api/campaigns/{id}:
     get: { summary: Get campaign, responses: { "200": { description: Campaign }, "404": { description: not found } } }
+  /api/campaigns/{id}/recipients:
+    get: { summary: "Recipients with their message status. ?status=sent|pending|failed|unknown|skipped|cancelled, ?q= search name/phone, ?limit= (max 500), ?offset=. Before start: rows from the list with status draft", responses: { "200": { description: "{total, items[{phone, name, status, error?, sentAt?, updatedAt}]}" }, "404": { description: not found } } }
   /api/campaigns/{id}/{action}:
     post: { security: [{ session: [], csrf: [] }], summary: "action = start | pause | resume | cancel", responses: { "200": { description: Campaign }, "409": { description: invalid state } } }
   /api/lists:

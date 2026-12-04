@@ -8,6 +8,7 @@ import type { Attachment, ImportContact, ParsedSheet } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { Bubble } from "@/components/CampaignVisuals";
 
 const IMPORT_CHUNK = 2000;
 const NONE = -1;
@@ -85,18 +86,6 @@ function Seg({ value, onChange }: { value: Source; onChange: (s: Source) => void
     <div role="tablist" className="inline-flex w-fit gap-1 rounded-lg bg-muted p-1">
       {item("file", "CSV / Excel file", FileSpreadsheet)}
       {item("paste", "Paste numbers", ClipboardList)}
-    </div>
-  );
-}
-
-// WhatsApp-like bubble so people see what recipients will get.
-function Bubble({ text, image }: { text: string; image: Attachment | null }) {
-  return (
-    <div className="rounded-lg bg-[#efeae2] p-4 dark:bg-[#0b141a]">
-      <div className="ml-auto w-fit max-w-[85%] overflow-hidden rounded-lg bg-[#d9fdd3] text-sm text-[#111b21] shadow-sm dark:bg-[#005c4b] dark:text-[#e9edef]">
-        {image && <img src={backend.attachmentUrl(image.id)} alt="" className="max-h-56 w-full object-cover" />}
-        {text.trim() ? <p className="whitespace-pre-wrap px-3 py-2">{text}</p> : !image && <p className="px-3 py-2 italic opacity-60">Empty message</p>}
-      </div>
     </div>
   );
 }
@@ -412,7 +401,7 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
             </div>
             <div className="grid content-start gap-1.5">
               <span className="text-sm font-medium">Preview for {sample?.name || "the first recipient"}</span>
-              <Bubble text={renderPreview(body, sampleName, sample?.attributes)} image={image} />
+              <Bubble text={renderPreview(body, sampleName, sample?.attributes)} imageId={image?.id} />
             </div>
           </div>
         )}
@@ -440,7 +429,7 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
             </div>
             <div className="grid content-start gap-1.5">
               <span className="text-sm font-medium">What {sample?.name || "recipients"} will get</span>
-              <Bubble text={renderPreview(body, sampleName, sample?.attributes)} image={image} />
+              <Bubble text={renderPreview(body, sampleName, sample?.attributes)} imageId={image?.id} />
             </div>
           </div>
         )}

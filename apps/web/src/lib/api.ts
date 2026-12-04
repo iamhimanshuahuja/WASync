@@ -2,7 +2,7 @@
 //   LocalBackend - the Go app on 127.0.0.1 (cookie session + CSRF header)
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
-import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput } from "./types";
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, RecipientPage } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
@@ -17,6 +17,8 @@ export interface Backend {
   campaigns(): Promise<Campaign[]>;
   createCampaign(c: Partial<Campaign>): Promise<Campaign>;
   campaignAction(id: number, action: "start" | "pause" | "resume" | "cancel"): Promise<Campaign>;
+  campaign(id: number): Promise<Campaign>;
+  recipients(id: number, opts?: { status?: string; q?: string; limit?: number; offset?: number }): Promise<RecipientPage>;
   lists(): Promise<ContactList[]>;
   createList(name: string): Promise<{ id: number }>;
   importContacts(listId: number, consentSource: string, contacts: ImportContact[], defaultCountryCode?: string): Promise<ImportResult>;
@@ -68,6 +70,12 @@ class LocalBackend implements Backend {
   campaigns = () => this.req<Campaign[]>("GET", "/api/campaigns");
   createCampaign = (c: Partial<Campaign>) => this.req<Campaign>("POST", "/api/campaigns", c);
   campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
+  campaign = (id: number) => this.req<Campaign>("GET", `/api/campaigns/${id}`);
+  recipients = (id: number, o: { status?: string; q?: string; limit?: number; offset?: number } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "") p.set(k, String(v));
+    return this.req<RecipientPage>("GET", `/api/campaigns/${id}/recipients?${p}`);
+  };
   lists = () => this.req<ContactList[]>("GET", "/api/lists");
   createList = (name: string) => this.req<{ id: number }>("POST", "/api/lists", { name });
   importContacts = (listId: number, consentSource: string, contacts: ImportContact[], defaultCountryCode = "") =>
@@ -110,6 +118,8 @@ class CloudBackend implements Backend {
   campaigns = () => this.notYet<Campaign[]>();
   createCampaign = () => this.notYet<Campaign>();
   campaignAction = () => this.notYet<Campaign>();
+  campaign = () => this.notYet<Campaign>();
+  recipients = () => this.notYet<RecipientPage>();
   lists = () => this.notYet<ContactList[]>();
   createList = () => this.notYet<{ id: number }>();
   importContacts = () => this.notYet<ImportResult>();

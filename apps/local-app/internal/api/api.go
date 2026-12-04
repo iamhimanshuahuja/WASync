@@ -132,6 +132,17 @@ func Routes(d *Deps, ui http.Handler) http.Handler {
 		c, err := d.Campaigns.Get(r.Context(), id)
 		respond(w, c, err)
 	})
+	authed.HandleFunc("GET /api/campaigns/{id}/recipients", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		page, err := d.Campaigns.Recipients(r.Context(), id, q.Get("status"), q.Get("q"), limit, offset)
+		respond(w, page, err)
+	})
 	authed.HandleFunc("POST /api/campaigns/{id}/{action}", d.campaignAction)
 
 	authed.HandleFunc("POST /api/lists", func(w http.ResponseWriter, r *http.Request) {

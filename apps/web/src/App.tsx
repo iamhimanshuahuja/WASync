@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DashboardPage } from "@/pages/Dashboard";
 import { CampaignsPage } from "@/pages/Campaigns";
+import { CampaignDetailPage } from "@/pages/CampaignDetail";
 import { QueuePage } from "@/pages/Queue";
 import { SettingsPage } from "@/pages/Settings";
 import { AboutPage } from "@/pages/About";
@@ -55,6 +56,7 @@ export function App() {
 
   const page =
     path === "/campaigns" ? <CampaignsPage worker={worker} /> :
+    path.startsWith("/campaigns/") ? <CampaignDetailPage id={Number(path.split("/")[2])} worker={worker} /> :
     path === "/queue" ? <QueuePage worker={worker} /> :
     path === "/settings" ? <SettingsPage /> :
     path === "/about" ? <AboutPage /> :
@@ -75,7 +77,7 @@ export function App() {
               key={n.path}
               href={n.path}
               onClick={(e) => { e.preventDefault(); navigate(n.path); }}
-              className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted", path === n.path && "bg-muted font-medium")}
+              className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted", (n.path === "/" ? path === "/" : path === n.path || path.startsWith(n.path + "/")) && "bg-muted font-medium")}
             >
               <n.icon className="h-4 w-4" /> {n.label}
             </a>
