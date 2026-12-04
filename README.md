@@ -49,6 +49,10 @@ Packaging: `make windows` + `installers/windows/wasync.iss` (Inno Setup); on mac
 
 Docs: [Requirements](docs/PRODUCT_REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Open-source plan](docs/OPEN_SOURCE.md)
 
+## Deploy
+
+Supabase, the cloud service, Netlify (optional), first admin and the desktop build: [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Responsible use
 
 WASync is not affiliated with WhatsApp or Meta. Only message people who opted in, honour opt-outs, and follow WhatsApp's terms. WASync records consent sources and skips suppressed numbers, but compliance is your responsibility.
