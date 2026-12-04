@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/license"
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
 )
 
 // State is the worker's high-level status, shown in the tray and dashboard.
@@ -152,9 +152,9 @@ type job struct {
 	key            string
 	// Optional image (campaign attachment).
 	attPath, attName, attMime string
-	attempts       int
-	minDelay       int64
-	maxDelay       int64
+	attempts                  int
+	minDelay                  int64
+	maxDelay                  int64
 }
 
 // Step processes at most one message. It returns true if it did work and the

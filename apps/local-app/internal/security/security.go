@@ -139,7 +139,9 @@ func SameOrigin(r *http.Request) bool {
 	return o == "http://"+r.Host
 }
 
-func isSafeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions }
+func isSafeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
 
 // ---- Middleware ----
 

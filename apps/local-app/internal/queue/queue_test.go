@@ -12,7 +12,7 @@ import (
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/database"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/license"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/queue"
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
 )
 
 type fakeSender struct {

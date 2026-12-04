@@ -8,21 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/message"
 	"strings"
 	"time"
 
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
 )
 
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrInvalidState  = errors.New("campaign is not in a state that allows this action")
-	ErrInvalidPhone  = errors.New("phone must be in E.164 format, e.g. +919876543210")
+	ErrInvalidPhone  = message.ErrInvalidPhone
 	ErrEmptyAudience = errors.New("campaign list has no contacts")
 )
-
-var e164 = regexp.MustCompile(`^\+[1-9]\d{6,14}$`)
 
 type Service struct {
 	DB  *sql.DB
@@ -45,7 +43,7 @@ type Contact struct {
 
 // UpsertContact creates or updates a contact by phone and adds it to a list.
 func (s *Service) UpsertContact(ctx context.Context, listID int64, c Contact, consentSource string) (int64, error) {
-	if !e164.MatchString(c.Phone) {
+	if !message.IsE164(c.Phone) {
 		return 0, ErrInvalidPhone
 	}
 	attrs, _ := json.Marshal(c.Attributes)
@@ -87,7 +85,7 @@ func (s *Service) CreateTemplate(ctx context.Context, name, body string) (int64,
 }
 
 func (s *Service) Suppress(ctx context.Context, phone, reason string) error {
-	if !e164.MatchString(phone) {
+	if !message.IsE164(phone) {
 		return ErrInvalidPhone
 	}
 	_, err := s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO suppressions(phone_e164,reason,created_at) VALUES(?,?,?)`, phone, reason, s.now())
@@ -95,20 +93,20 @@ func (s *Service) Suppress(ctx context.Context, phone, reason string) error {
 }
 
 type Campaign struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	TemplateID  int64  `json:"templateId"`
-	ListID      int64  `json:"listId"`
-	Status      string `json:"status"`
-	Mode        string `json:"mode"`
-	MinDelayMs  int64  `json:"minDelayMs"`
-	MaxDelayMs  int64  `json:"maxDelayMs"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	TemplateID int64  `json:"templateId"`
+	ListID     int64  `json:"listId"`
+	Status     string `json:"status"`
+	Mode       string `json:"mode"`
+	MinDelayMs int64  `json:"minDelayMs"`
+	MaxDelayMs int64  `json:"maxDelayMs"`
 	// Optional image sent with the message (the message becomes its caption).
-	AttachmentID int64 `json:"attachmentId,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
-	StartedAt   *int64 `json:"startedAt,omitempty"`
-	CompletedAt *int64 `json:"completedAt,omitempty"`
-	Counts      Counts `json:"counts"`
+	AttachmentID int64  `json:"attachmentId,omitempty"`
+	CreatedAt    int64  `json:"createdAt"`
+	StartedAt    *int64 `json:"startedAt,omitempty"`
+	CompletedAt  *int64 `json:"completedAt,omitempty"`
+	Counts       Counts `json:"counts"`
 }
 
 type Counts struct {
@@ -338,18 +336,7 @@ func (s *Service) ActiveCount(ctx context.Context) (int, error) {
 	return n, err
 }
 
-var placeholder = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}`)
-
 // Render substitutes {{name}} and {{attr.key}}. Unknown keys render empty.
 func Render(body, name string, attrs map[string]string) string {
-	return placeholder.ReplaceAllStringFunc(body, func(m string) string {
-		key := placeholder.FindStringSubmatch(m)[1]
-		if key == "name" {
-			return name
-		}
-		if k, ok := strings.CutPrefix(key, "attr."); ok {
-			return attrs[k]
-		}
-		return ""
-	})
+	return message.Render(body, name, attrs)
 }

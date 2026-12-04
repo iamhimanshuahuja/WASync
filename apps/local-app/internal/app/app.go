@@ -27,8 +27,8 @@ import (
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/retention"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/security"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/server"
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/webui"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
 )
 
 type Options struct {

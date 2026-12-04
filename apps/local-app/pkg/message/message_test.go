@@ -1,4 +1,4 @@
-package campaigns
+package message
 
 import "testing"
 

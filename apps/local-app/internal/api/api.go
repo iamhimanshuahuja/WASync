@@ -21,13 +21,13 @@ import (
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/campaigns"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/config"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/credentials"
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/importer"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/license"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/queue"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/retention"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/security"
 	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/server"
-	"github.com/iamhimanshuahuja/wasync/apps/local-app/internal/waha"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/importer"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
 )
 
 type Deps struct {
