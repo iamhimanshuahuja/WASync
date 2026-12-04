@@ -226,7 +226,8 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
   // apiKey: omitted = keep the stored key, "" = remove it.
   async set_waha(c) {
     const id = str(c.p, "workspaceId");
-    const baseUrl = str(c.p, "baseUrl").replace(/\/+$/, "");
+    // Accept a pasted endpoint such as https://waha.example.com/api/sendText: keep only the server address.
+    const baseUrl = str(c.p, "baseUrl").trim().replace(/\/+$/, "").replace(/\/api(\/[A-Za-z]*)?$/, "");
     if (!/^https?:\/\/[^\s/]+/.test(baseUrl)) throw bad("WAHA URL must start with http:// or https://");
     const row: Record<string, unknown> = {
       workspace_id: id, base_url: baseUrl, session: str(c.p, "session", true) || "default",
