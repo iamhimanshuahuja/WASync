@@ -27,7 +27,7 @@ begin
   assert r.error is null, 'released quota reusable';
   -- consumed counts usage
   perform settle_quota('30000000-0000-0000-0000-000000000001', (select id from quota_reservations where idempotency_key='k1'), 'consumed');
-  assert (select sent from usage_daily) = 1, 'usage';
+  assert (select sent from usage_daily where workspace_id='10000000-0000-0000-0000-000000000001') = 1, 'usage';
   -- expiry
   update licenses set expires_at = now() - interval '1 minute';
   select * into r from reserve_quota('30000000-0000-0000-0000-000000000001','k9');
