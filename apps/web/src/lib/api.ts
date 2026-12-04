@@ -18,6 +18,8 @@ export interface Backend {
   campaigns(): Promise<Campaign[]>;
   createCampaign(c: Partial<Campaign>): Promise<Campaign>;
   campaignAction(id: number, action: "start" | "pause" | "resume" | "cancel"): Promise<Campaign>;
+  /** Set (ms) or clear (null) the start time of a draft. */
+  scheduleCampaign(id: number, scheduledAt: number | null): Promise<Campaign>;
   campaign(id: number): Promise<Campaign>;
   recipients(id: number, opts?: { status?: string; q?: string; limit?: number; offset?: number }): Promise<RecipientPage>;
   lists(): Promise<ContactList[]>;
@@ -76,6 +78,7 @@ class LocalBackend implements Backend {
   campaigns = () => this.req<Campaign[]>("GET", "/api/campaigns");
   createCampaign = (c: Partial<Campaign>) => this.req<Campaign>("POST", "/api/campaigns", c);
   campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
+  scheduleCampaign = (id: number, scheduledAt: number | null) => this.req<Campaign>("POST", `/api/campaigns/${id}/schedule`, { scheduledAt });
   campaign = (id: number) => this.req<Campaign>("GET", `/api/campaigns/${id}`);
   recipients = (id: number, o: { status?: string; q?: string; limit?: number; offset?: number } = {}) => {
     const p = new URLSearchParams();
@@ -161,6 +164,7 @@ class CloudBackend implements Backend {
   campaigns = () => this.req<Campaign[]>("GET", "/api/campaigns");
   createCampaign = (c: Partial<Campaign>) => this.req<Campaign>("POST", "/api/campaigns", { ...c, mode: "cloud" });
   campaignAction = (id: number, a: string) => this.req<Campaign>("POST", `/api/campaigns/${id}/${a}`);
+  scheduleCampaign = (id: number, scheduledAt: number | null) => this.req<Campaign>("POST", `/api/campaigns/${id}/schedule`, { scheduledAt });
   campaign = (id: number) => this.req<Campaign>("GET", `/api/campaigns/${id}`);
   recipients = (id: number, o: { status?: string; q?: string; limit?: number; offset?: number } = {}) => {
     const p = new URLSearchParams();

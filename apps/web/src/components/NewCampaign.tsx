@@ -1,8 +1,8 @@
 // Step-by-step "New campaign" flow: recipients -> message -> review & send.
 // Everything is saved through the local API; nothing about the campaign lives
 // in the browser once it is created.
-import { useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ClipboardList, FileSpreadsheet, ImagePlus, Rocket, Save, Send, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, CalendarClock, Check, ClipboardList, FileSpreadsheet, ImagePlus, Rocket, Save, Send, Upload, X } from "lucide-react";
 import { backend } from "@/lib/api";
 import type { Attachment, ImportContact, ParsedSheet } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -13,19 +13,28 @@ import { Bubble } from "@/components/CampaignVisuals";
 const IMPORT_CHUNK = 2000;
 const NONE = -1;
 
-// Spreadsheet header -> attribute key used as {{attr.key}}.
+// Spreadsheet header -> variable used in the message as {{key}}
+// ("Due Amount" -> {{due_amount}}). Same rule as the Go message.AttrKey.
 export function attrKey(header: string) {
   return header.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "col";
 }
 
+const looksLikePhone = (c = "") => (c.match(/\d/g)?.length ?? 0) >= 7;
+
+// Phone column: a header like "Mobile" whose cells hold numbers, else any
+// column of numbers (a sheet that is only numbers has no header at all).
+// Other columns: by header name.
 function guessColumn(headers: string[], rows: string[][], words: RegExp, digits = false) {
-  const byName = headers.findIndex((h) => words.test(h));
-  if (byName >= 0) return byName;
+  const sample = rows.slice(0, 20);
+  const numeric = (i: number) => sample.length > 0 && sample.filter((r) => looksLikePhone(r[i])).length * 2 >= sample.length;
   if (digits) {
-    const i = (rows[0] ?? []).findIndex((c) => (c.match(/\d/g)?.length ?? 0) >= 7);
+    const named = headers.findIndex((h, i) => words.test(h) && numeric(i));
+    if (named >= 0) return named;
+    const i = headers.findIndex((_, i) => numeric(i));
     if (i >= 0) return i;
   }
-  return NONE;
+  const byName = headers.findIndex((h) => words.test(h));
+  return byName >= 0 ? byName : NONE;
 }
 
 // Pasted numbers: separated by commas, semicolons, tabs or new lines.
@@ -34,10 +43,37 @@ export function splitNumbers(text: string) {
   return text.split(/[,;\t\r\n]+/).map((s) => s.trim()).filter((s) => /\d/.test(s));
 }
 
-// Same substitution as the Go worker (campaigns.Render), for the preview only.
+// Pasted text has details when some entry isn't a phone number
+// ("9876543210, Asha, Jaipur"). Otherwise it's a plain list of numbers.
+export function pasteHasDetails(text: string) {
+  return text.split(/[,;\t\r\n]+/).map((s) => s.trim()).filter(Boolean).some((s) => (s.match(/\d/g)?.length ?? 0) < 7);
+}
+
+// Same substitution as the Go worker (message.Render), for the preview only:
+// {{name}}, {{city}}, {{Due Amount}} or the older {{attr.city}}.
 export function renderPreview(body: string, name: string, attrs: Record<string, string> = {}) {
-  return body.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_, key: string) =>
-    key === "name" ? name : key.startsWith("attr.") ? attrs[key.slice(5)] ?? "" : "");
+  return body.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, raw: string) => {
+    if (raw === "name" || attrKey(raw) === "name") return name;
+    const key = raw.startsWith("attr.") ? raw.slice(5) : raw;
+    return attrs[key] ?? attrs[attrKey(key)] ?? "";
+  });
+}
+
+// <input type="datetime-local"> value for a Date, in local time.
+function localInput(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function tomorrowAt10() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(10, 0, 0, 0);
+  return localInput(d);
+}
+
+export function formatWhen(ms: number) {
+  return new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
 const SPEEDS = [
@@ -85,12 +121,12 @@ function Seg({ value, onChange }: { value: Source; onChange: (s: Source) => void
   return (
     <div role="tablist" className="inline-flex w-fit gap-1 rounded-lg bg-muted p-1">
       {item("file", "CSV / Excel file", FileSpreadsheet)}
-      {item("paste", "Paste numbers", ClipboardList)}
+      {item("paste", "Paste a list", ClipboardList)}
     </div>
   );
 }
 
-export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, started: boolean) => void; onCancel: () => void }) {
+export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, outcome: "started" | "scheduled" | "draft") => void; onCancel: () => void }) {
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
@@ -101,7 +137,8 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
   const [consent, setConsent] = useState("");
   const [source, setSource] = useState<Source>("file");
   const [pasted, setPasted] = useState("");
-  const [sheet, setSheet] = useState<ParsedSheet | null>(null);
+  const [fileSheet, setSheet] = useState<ParsedSheet | null>(null);
+  const [pasteSheet, setPasteSheet] = useState<ParsedSheet | null>(null);
   const [fileName, setFileName] = useState("");
   const [phoneCol, setPhoneCol] = useState(NONE);
   const [nameCol, setNameCol] = useState(NONE);
@@ -118,6 +155,35 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
   // step 3
   const [testPhone, setTestPhone] = useState("");
   const [testNote, setTestNote] = useState<Note>(null);
+  const [when, setWhen] = useState<"now" | "later">("now");
+  const [at, setAt] = useState(tomorrowAt10);
+
+  // Pasted text with details (anything besides numbers) is read like a CSV
+  // file, by the same importer, so both paths work the same way.
+  const pasteDetails = source === "paste" && pasteHasDetails(pasted);
+  useEffect(() => {
+    if (!pasteDetails) { setPasteSheet(null); return; }
+    const t = setTimeout(() => {
+      backend.parseImport(new File([pasted], "pasted.csv", { type: "text/csv" }))
+        .then(setPasteSheet).catch((e) => { setPasteSheet(null); setNote({ text: (e as Error).message, error: true }); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [pasteDetails, pasted]);
+  const sheet = source === "file" ? fileSheet : pasteSheet;
+  // New columns (another file, pasted rows): guess phone and name again.
+  const headerSig = sheet ? `${source}|${sheet.headers.join("\u0001")}` : "";
+  useEffect(() => {
+    if (!sheet) return;
+    setPhoneCol(guessColumn(sheet.headers, sheet.rows, /phone|mobile|whats ?app|number|contact|cell|msisdn/i, true));
+    const phone = guessColumn(sheet.headers, sheet.rows, /phone|mobile|whats ?app|number|contact|cell|msisdn/i, true);
+    let nameIdx = guessColumn(sheet.headers, sheet.rows, /name/i);
+    // No "Name" header (rows pasted without one): the first text column after the number.
+    if (nameIdx === NONE && sheet.headers.every((h) => /^Column \d+$/.test(h))) {
+      nameIdx = sheet.headers.findIndex((_, i) => i !== phone && sheet.rows.slice(0, 20).some((r) => /\p{L}/u.test(r[i] ?? "")));
+    }
+    setNameCol(nameIdx);
+    setSkipCols(new Set());
+  }, [headerSig]);
 
   const attrCols = useMemo(
     () => (sheet ? sheet.headers.map((h, i) => ({ i, h, key: attrKey(h) })).filter((c) => c.i !== phoneCol && c.i !== nameCol) : []),
@@ -125,18 +191,20 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
   );
 
   const contacts: ImportContact[] = useMemo(() => {
-    if (source === "paste") return splitNumbers(pasted).map((phone) => ({ phone, name: "" }));
+    if (source === "paste" && !pasteDetails) return splitNumbers(pasted).map((phone) => ({ phone, name: "" }));
     if (!sheet || phoneCol === NONE) return [];
     return sheet.rows.filter((r) => (r[phoneCol] ?? "").trim()).map((r) => {
       const attributes: Record<string, string> = {};
       for (const c of attrCols) if (!skipCols.has(c.i) && (r[c.i] ?? "") !== "") attributes[c.key] = r[c.i];
       return { phone: r[phoneCol].trim(), name: nameCol === NONE ? "" : (r[nameCol] ?? "").trim(), attributes };
     });
-  }, [source, pasted, sheet, phoneCol, nameCol, attrCols, skipCols]);
+  }, [source, pasted, pasteDetails, sheet, phoneCol, nameCol, attrCols, skipCols]);
 
   const sample = contacts[0];
   const sampleName = sample?.name || "Customer";
-  const variables = ["name", ...(source === "file" ? attrCols.filter((c) => !skipCols.has(c.i)).map((c) => "attr." + c.key) : [])];
+  const variables = ["name", ...(sheet ? attrCols.filter((c) => !skipCols.has(c.i) && c.key !== "name").map((c) => c.key) : [])];
+  const atMs = at ? new Date(at).getTime() : NaN;
+  const scheduleError = when === "later" && !(atMs > Date.now() + 30_000) ? "Pick a date and time in the future." : null;
   const sp = SPEEDS.find((s) => s.id === speed)!;
 
   function insertVar(v: string) {
@@ -154,8 +222,9 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
   // ---- validation per step ----
   const step1Error =
     !name.trim() ? "Give the campaign a name." :
-    source === "file" && !sheet ? "Upload a CSV or Excel file, or switch to Paste numbers." :
-    source === "file" && phoneCol === NONE ? "Choose which column has the phone numbers." :
+    source === "file" && !sheet ? "Upload a CSV or Excel file, or switch to Paste a list." :
+    pasteDetails && !sheet ? "Reading the pasted rows…" :
+    sheet && phoneCol === NONE ? "Choose which column has the phone numbers." :
     !contacts.length ? "Add at least one phone number." :
     !consent.trim() ? "Say how these contacts agreed to hear from you." : null;
   const step2Error = !body.trim() && !image ? "Write a message or add an image." : null;
@@ -176,9 +245,6 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
       const s = await backend.parseImport(f);
       setSheet(s);
       setFileName(f.name);
-      setPhoneCol(guessColumn(s.headers, s.rows, /phone|mobile|whats ?app|number|contact|cell|msisdn/i, true));
-      setNameCol(guessColumn(s.headers, s.rows, /name/i));
-      setSkipCols(new Set());
       if (!name.trim()) setName(f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "));
     } catch (e) {
       setSheet(null);
@@ -221,6 +287,8 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
   }
 
   async function create(start: boolean) {
+    const scheduled = start && when === "later";
+    if (scheduled && scheduleError) return setNote({ text: scheduleError, error: true });
     setNote(null);
     setBusy(true);
     try {
@@ -237,10 +305,10 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
       const tpl = await backend.createTemplate(name, body);
       const c = await backend.createCampaign({
         name, listId: list.id, templateId: tpl.id, mode: "local", attachmentId: image?.id,
-        minDelayMs: sp.min * 1000, maxDelayMs: sp.max * 1000,
+        minDelayMs: sp.min * 1000, maxDelayMs: sp.max * 1000, scheduledAt: scheduled ? atMs : undefined,
       });
-      if (start) await backend.campaignAction(c.id, "start");
-      onCreated(c.id, start);
+      if (start && !scheduled) await backend.campaignAction(c.id, "start");
+      onCreated(c.id, scheduled ? "scheduled" : start ? "started" : "draft");
       if (errors.length) {
         setNote({ text: `${imported} recipients saved, ${errors.length} skipped: ${errors.slice(0, 3).join("; ")}${errors.length > 3 ? "; …" : ""}` });
       }
@@ -285,9 +353,19 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
                     <Upload className="h-5 w-5 text-muted-foreground" />
                     {sheet
                       ? <><span className="font-medium">{fileName}</span><span className="text-muted-foreground">{sheet.total} rows · click or drop to replace</span></>
-                      : <><span className="font-medium">Drop a CSV or Excel file here, or click to choose</span><span className="text-muted-foreground">.csv, .tsv, .txt or .xlsx. The first row can be column names.</span></>}
+                      : <><span className="font-medium">Drop a CSV or Excel file here, or click to choose</span><span className="text-muted-foreground">.csv, .tsv, .txt or .xlsx. Just a column of numbers works, or add columns like Name, City or Amount to use in the message.</span></>}
                   </button>
-                  {sheet && (
+                </div>
+              ) : (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="pn">Numbers, or one contact per line with details</Label>
+                  <Textarea id="pn" className="min-h-28 font-mono" placeholder={"9876543210, 9876500000, 00447700900123\n\nor one contact per line, with details:\n9876543210, Asha, Jaipur, 1200\n9876500000, Ravi, Delhi, 800"} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">{pasteDetails
+                    ? pasteSheet ? "Read as rows: pick the phone and name columns below. A first line like \"Mobile, Name, City\" is used as column names." : "Reading rows…"
+                    : "Only numbers? Separate them with commas or new lines. Add details (name, city…) after each number, one contact per line, to use them in the message."}</p>
+                </div>
+              )}
+              {sheet && (
                     <>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="grid gap-1.5">
@@ -316,7 +394,7 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
                                   if (e.target.checked) s.delete(c.i); else s.add(c.i);
                                   setSkipCols(s);
                                 }} />
-                                {c.h} <code className="text-xs text-muted-foreground">{`{{attr.${c.key}}}`}</code>
+                                {c.h} <code className="text-xs text-muted-foreground">{`{{${c.key}}}`}</code>
                               </label>
                             ))}
                           </div>
@@ -338,13 +416,6 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
                       </div>
                     </>
                   )}
-                </div>
-              ) : (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="pn">Phone numbers, separated by commas or new lines</Label>
-                  <Textarea id="pn" className="font-mono" placeholder="+919876543210, 9876500000, 00447700900123" value={pasted} onChange={(e) => setPasted(e.target.value)} />
-                </div>
-              )}
               {contacts.length > 0 && <p className="text-sm font-medium text-primary">{contacts.length} recipients</p>}
             </section>
             <div className="grid gap-1.5">
@@ -363,7 +434,7 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   Insert:
                   {variables.map((v) => (
-                    <button key={v} type="button" onClick={() => insertVar(v)} className="rounded border border-border px-1.5 py-0.5 font-mono hover:bg-muted">{`{{${v}}}`}</button>
+                    <button key={v} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertVar(v)} className="rounded border border-border px-1.5 py-0.5 font-mono hover:bg-muted">{`{{${v}}}`}</button>
                   ))}
                 </div>
               </div>
@@ -411,11 +482,34 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
             <div className="grid content-start gap-4">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                 <dt className="text-muted-foreground">Campaign</dt><dd className="font-medium">{name}</dd>
-                <dt className="text-muted-foreground">Recipients</dt><dd>{contacts.length}{source === "file" ? ` from ${fileName}` : " pasted numbers"}</dd>
+                <dt className="text-muted-foreground">Recipients</dt><dd>{contacts.length}{source === "file" ? ` from ${fileName}` : pasteDetails ? " pasted rows" : " pasted numbers"}</dd>
                 <dt className="text-muted-foreground">Image</dt><dd>{image ? image.fileName : "None"}</dd>
                 <dt className="text-muted-foreground">Speed</dt><dd>{sp.label} ({sp.min}–{sp.max} s apart)</dd>
                 <dt className="text-muted-foreground">Takes</dt><dd>{duration(contacts.length, sp.min, sp.max)}{backend.target === "cloud" ? ", in the cloud" : ", while this computer is on"}</dd>
               </dl>
+              <div className="grid gap-2 rounded-md border border-border p-3">
+                <span className="text-sm font-medium">When should it start?</span>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {([["now", "Send now", "Starts as soon as you press the button"], ["later", "Schedule for later", "Starts by itself at the time you pick"]] as const).map(([id, label, hint]) => (
+                    <label key={id} className={`cursor-pointer rounded-md border p-2 text-sm ${when === id ? "border-primary bg-primary/5" : "border-border"}`}>
+                      <input type="radio" name="when" className="sr-only" checked={when === id} onChange={() => setWhen(id)} />
+                      <div className="font-medium">{label}</div>
+                      <div className="text-xs text-muted-foreground">{hint}</div>
+                    </label>
+                  ))}
+                </div>
+                {when === "later" && (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="at">Date and time</Label>
+                    <Input id="at" type="datetime-local" className="max-w-xs" min={localInput(new Date())} value={at} onChange={(e) => setAt(e.target.value)} />
+                    <p className={`text-xs ${scheduleError ? "text-destructive" : "text-muted-foreground"}`}>
+                      {scheduleError ?? `Starts ${formatWhen(atMs)} (${Intl.DateTimeFormat().resolvedOptions().timeZone} time). ${backend.target === "cloud"
+                        ? "Your computer can be off."
+                        : "Keep WASync running on this computer; if it is off then, the campaign starts when WASync opens."}`}
+                    </p>
+                  </div>
+                )}
+              </div>
               <div className="grid gap-1.5 rounded-md border border-border p-3">
                 <Label htmlFor="tp">Send yourself a test first</Label>
                 <div className="flex flex-wrap gap-2">
@@ -443,7 +537,9 @@ export function NewCampaign({ onCreated, onCancel }: { onCreated: (id: number, s
           ) : (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={busy} onClick={() => create(false)}><Save className="h-4 w-4" /> Save as draft</Button>
-              <Button disabled={busy} onClick={() => create(true)}><Rocket className="h-4 w-4" /> Start sending to {contacts.length}</Button>
+              {when === "later"
+                ? <Button disabled={busy || !!scheduleError} onClick={() => create(true)}><CalendarClock className="h-4 w-4" /> Schedule for {Number.isFinite(atMs) ? formatWhen(atMs) : "later"}</Button>
+                : <Button disabled={busy} onClick={() => create(true)}><Rocket className="h-4 w-4" /> Start sending to {contacts.length}</Button>}
             </div>
           )}
         </div>

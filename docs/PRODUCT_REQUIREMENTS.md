@@ -62,7 +62,8 @@ Status line: Running, Processing campaign, Paused, WAHA disconnected, Internet d
 
 ## 6. Campaigns **(needs master prompt for full detail)**
 
-- Contacts (E.164), lists, templates with `{{name}}` / `{{attr.key}}` variables.
+- Contacts (E.164), lists, templates with `{{name}}` and one variable per spreadsheet column (`{{city}}`, `{{due_amount}}`; `{{attr.key}}` also works).
+- Campaigns can start now or be scheduled for a later date and time.
 - Consent: every import records how contacts opted in. Opted-out contacts and suppressed numbers are skipped.
 - Campaign lifecycle: draft → running ⇄ paused → completed | cancelled.
 - Random delay between messages (min/max per campaign) to stay within WhatsApp's usage norms.

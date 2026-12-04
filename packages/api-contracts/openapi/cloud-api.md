@@ -51,3 +51,22 @@ WAHA server for a workspace; the workspace's session name comes from
 `wasync-<workspace name or owner email>-<id>`). The shared `default` session is
 never used for this. Both workers check the session is `WORKING` at least every
 minute and wait (state `waha_disconnected`) instead of failing messages.
+
+## Scheduled campaigns (both apps)
+
+`POST /api/campaigns` accepts `scheduledAt` (unix ms, must be in the future).
+The campaign stays a `draft` until then; `POST /api/campaigns/{id}/schedule`
+with `{"scheduledAt": ms}` or `{"scheduledAt": null}` changes or removes the
+time, `start` starts it now and `cancel` drops it. The desktop app checks every
+15 seconds while it runs (a campaign due while the computer was off starts when
+WASync opens); the cloud worker checks every 15 seconds and several workers
+starting the same campaign is safe (row lock + draft check). A due campaign
+whose list is empty is not started: its schedule is cleared and
+`scheduleError` says why.
+
+## Message variables
+
+`{{name}}` is the contact's name. Every other spreadsheet column is available
+as `{{<column>}}`, the header lower-cased with spaces and symbols turned into
+`_` (`Due Amount` → `{{due_amount}}`; `{{Due Amount}}` also works). The older
+`{{attr.<column>}}` form still works. Unknown variables render empty.

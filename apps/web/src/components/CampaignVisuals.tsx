@@ -28,8 +28,12 @@ export const STATUS_STYLE: Record<Campaign["status"], { label: string; cls: stri
   cancelled: { label: "Cancelled", cls: "bg-destructive/10 text-destructive", dot: "bg-destructive" },
 };
 
-export function StatusPill({ status }: { status: Campaign["status"] }) {
-  const s = STATUS_STYLE[status];
+const SCHEDULED = { label: "Scheduled", cls: "bg-card text-primary ring-1 ring-primary/40", dot: "bg-primary" };
+
+export const isScheduled = (c: Pick<Campaign, "status" | "scheduledAt">) => c.status === "draft" && !!c.scheduledAt;
+
+export function StatusPill({ status, scheduledAt }: { status: Campaign["status"]; scheduledAt?: number }) {
+  const s = status === "draft" && scheduledAt ? SCHEDULED : STATUS_STYLE[status];
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", s.cls)}>
       <span className={cn("h-1.5 w-1.5 rounded-full", s.dot)} /> {s.label}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, CalendarClock, Search, X } from "lucide-react";
 import { backend } from "@/lib/api";
 import { navigate } from "@/lib/router";
 import type { Campaign, RecipientPage, WorkerStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Bubble, CountChips, ProgressRing, RECIPIENT_STATUS, StatusPill, Thumb, timeLeft, totals } from "@/components/CampaignVisuals";
+import { Bubble, CountChips, isScheduled, ProgressRing, RECIPIENT_STATUS, StatusPill, Thumb, timeLeft, totals } from "@/components/CampaignVisuals";
+import { formatWhen } from "@/components/NewCampaign";
 import { CampaignActions, useCampaignAction } from "./Campaigns";
 import { cn } from "@wasync/ui/utils";
 
@@ -17,9 +18,52 @@ const ago = (ms: number) => {
   return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : fmt(ms);
 };
 
+const toInput = (ms: number) => {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
+};
+
+// Start time of a draft: shown, changed or removed.
+function ScheduleBox({ c, onChange }: { c: Campaign; onChange: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [at, setAt] = useState(() => toInput(c.scheduledAt ?? Date.now() + 86400000));
+  const [err, setErr] = useState("");
+  const save = (v: number | null) => {
+    setErr("");
+    backend.scheduleCampaign(c.id, v).then(() => { setEditing(false); onChange(); }).catch((e) => setErr(e.message));
+  };
+  return (
+    <Card>
+      <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm">
+        <CalendarClock className="h-5 w-5 text-primary" />
+        {editing ? (
+          <>
+            <Input type="datetime-local" className="w-56" value={at} min={toInput(Date.now())} onChange={(e) => setAt(e.target.value)} />
+            <Button size="sm" onClick={() => save(new Date(at).getTime())}>Save time</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+          </>
+        ) : isScheduled(c) ? (
+          <>
+            <span className="flex-1"><b>Starts {formatWhen(c.scheduledAt!)}</b> <span className="text-muted-foreground">by itself{backend.target === "cloud" ? ", in the cloud" : ", if WASync is running on this computer (otherwise when it next opens)"}.</span></span>
+            <Button size="sm" variant="outline" onClick={() => { setAt(toInput(c.scheduledAt!)); setEditing(true); }}>Change time</Button>
+            <Button size="sm" variant="ghost" onClick={() => save(null)}><X className="h-3.5 w-3.5" /> Don't schedule</Button>
+          </>
+        ) : (
+          <>
+            <span className={cn("flex-1", c.scheduleError ? "text-destructive" : "text-muted-foreground")}>{c.scheduleError || "Not scheduled. Start it now, or pick a time for it to start by itself."}</span>
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Schedule…</Button>
+          </>
+        )}
+        {err && <p className="basis-full text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Timeline({ c }: { c: Campaign }) {
   const steps = [
     { label: "Created", at: c.createdAt, done: true },
+    ...(isScheduled(c) ? [{ label: "Scheduled to start", at: c.scheduledAt, done: false }] : []),
     { label: c.status === "paused" ? "Started (paused now)" : "Started", at: c.startedAt, done: !!c.startedAt },
     { label: c.status === "cancelled" ? "Cancelled" : "Finished", at: c.completedAt, done: !!c.completedAt },
   ];
@@ -62,11 +106,12 @@ export function CampaignDetailPage({ id, worker }: { id: number; worker?: Worker
   useEffect(load, [id, worker?.updatedAt]);
   useEffect(() => { const t = setTimeout(loadRecipients, 200); return () => clearTimeout(t); }, [id, status, q, offset, worker?.updatedAt]);
   const running = c?.status === "running";
+  const scheduled = !!c && isScheduled(c);
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => { load(); loadRecipients(); }, 3000);
+    if (!running && !scheduled) return;
+    const t = setInterval(() => { load(); loadRecipients(); }, running ? 3000 : 15000);
     return () => clearInterval(t);
-  }, [running, status, q, offset]);
+  }, [running, scheduled, status, q, offset]);
 
   if (missing) return <p className="text-sm text-muted-foreground">Campaign not found. <a className="underline" href="/campaigns" onClick={(e) => { e.preventDefault(); navigate("/campaigns"); }}>Back to campaigns</a></p>;
   if (!c) return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -96,7 +141,7 @@ export function CampaignDetailPage({ id, worker }: { id: number; worker?: Worker
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-semibold">{c.name}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <StatusPill status={c.status} />
+            <StatusPill status={c.status} scheduledAt={c.scheduledAt} />
             <span>{Math.round(c.minDelayMs / 1000)}–{Math.round(c.maxDelayMs / 1000)} s between messages</span>
             {running && timeLeft(c) && <span>· {timeLeft(c)}</span>}
           </div>
@@ -104,6 +149,7 @@ export function CampaignDetailPage({ id, worker }: { id: number; worker?: Worker
         <CampaignActions c={c} act={act} size="default" />
       </div>
       {err && <p className="text-sm text-destructive">{err}</p>}
+      {c.status === "draft" && <ScheduleBox key={c.scheduledAt ?? 0} c={c} onChange={load} />}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -114,7 +160,7 @@ export function CampaignDetailPage({ id, worker }: { id: number; worker?: Worker
                 <span className="text-3xl font-semibold tabular-nums">{k.sent}</span>
                 <span className="text-muted-foreground"> of {total || "–"} sent</span>
               </div>
-              {started ? <CountChips c={c} /> : <p className="text-sm text-muted-foreground">Messages are queued when you press Start.</p>}
+              {started ? <CountChips c={c} /> : <p className="text-sm text-muted-foreground">{isScheduled(c) ? `Messages are queued when it starts, ${formatWhen(c.scheduledAt!)}.` : "Messages are queued when you press Start."}</p>}
               {k.unknown > 0 && <p className="text-xs text-muted-foreground">"Unknown" means WASync stopped while sending, so it can't tell whether WhatsApp got it. These are never resent automatically.</p>}
             </div>
           </CardContent>

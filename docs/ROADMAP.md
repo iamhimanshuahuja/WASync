@@ -11,7 +11,8 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [ ] Code signing (Windows certificate, Apple Developer ID + notarization secrets)
 - [ ] Proper icon set (monochrome template icon for the macOS menu bar)
 - [ ] Desktop notifications (campaign finished, queue paused)
-- [x] CSV/TSV/XLSX import with column mapping (extra columns become `{{attr.x}}`), pasted number lists, default country code
+- [x] CSV/TSV/XLSX import with column mapping (a numbers-only sheet works; extra columns become `{{city}}`-style variables, `{{attr.city}}` still works), pasted number lists, default country code
+- [x] Scheduled campaigns: pick a start time in the wizard; the desktop app and the cloud worker start due drafts every 15 s (`campaigns/schedule_test.go`, `worker/schedule_test.go`)
 - [ ] Contact & suppression management screens
 - [ ] Per-message history view and CSV export
 - [ ] WAHA webhook/ack polling → `delivery_events` (delivered/read)

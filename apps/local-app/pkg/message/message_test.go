@@ -19,3 +19,22 @@ func TestNormalizePhone(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderVariables(t *testing.T) {
+	attrs := map[string]string{"city": "Jaipur", "due_amount": "₹1,200", "name": "column called name"}
+	for _, c := range []struct{ body, want string }{
+		{"Hi {{name}}", "Hi Asha"},
+		{"Hi {{ Name }}", "Hi Asha"},
+		{"{{city}} / {{attr.city}} / {{City}}", "Jaipur / Jaipur / Jaipur"},
+		{"Pay {{Due Amount}} or {{due_amount}}", "Pay ₹1,200 or ₹1,200"},
+		{"x{{missing}}y", "xy"},
+		{"no vars", "no vars"},
+	} {
+		if got := Render(c.body, "Asha", attrs); got != c.want {
+			t.Errorf("Render(%q) = %q, want %q", c.body, got, c.want)
+		}
+	}
+	if got := AttrKey("  Due Amount (₹) "); got != "due_amount" {
+		t.Errorf("AttrKey = %q", got)
+	}
+}

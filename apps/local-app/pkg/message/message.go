@@ -15,19 +15,35 @@ var e164 = regexp.MustCompile(`^\+[1-9]\d{6,14}$`)
 // IsE164 reports whether p is +<country><number>.
 func IsE164(p string) bool { return e164.MatchString(p) }
 
-var placeholder = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}`)
+var (
+	placeholder = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
+	nonKey      = regexp.MustCompile(`[^a-z0-9]+`)
+)
 
-// Render substitutes {{name}} and {{attr.key}}. Unknown keys render empty.
+// AttrKey turns a spreadsheet column header into the variable name used in
+// messages: "Due Amount" -> "due_amount". The web app uses the same rule.
+func AttrKey(header string) string {
+	k := strings.Trim(nonKey.ReplaceAllString(strings.ToLower(strings.TrimSpace(header)), "_"), "_")
+	if k == "" {
+		return "col"
+	}
+	return k
+}
+
+// Render substitutes {{name}} and the contact's other details: {{city}},
+// {{Due Amount}} (matched as due_amount) or the older {{attr.city}}.
+// Unknown keys render empty.
 func Render(body, name string, attrs map[string]string) string {
 	return placeholder.ReplaceAllStringFunc(body, func(m string) string {
-		key := placeholder.FindStringSubmatch(m)[1]
-		if key == "name" {
+		raw := placeholder.FindStringSubmatch(m)[1]
+		if raw == "name" || AttrKey(raw) == "name" {
 			return name
 		}
-		if k, ok := strings.CutPrefix(key, "attr."); ok {
-			return attrs[k]
+		key := strings.TrimPrefix(raw, "attr.")
+		if v, ok := attrs[key]; ok {
+			return v
 		}
-		return ""
+		return attrs[AttrKey(key)]
 	})
 }
 

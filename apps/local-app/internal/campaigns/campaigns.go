@@ -20,6 +20,7 @@ var (
 	ErrInvalidState  = errors.New("campaign is not in a state that allows this action")
 	ErrInvalidPhone  = message.ErrInvalidPhone
 	ErrEmptyAudience = errors.New("campaign list has no contacts")
+	ErrPastSchedule  = errors.New("the scheduled time has already passed; pick a time in the future")
 )
 
 type Service struct {
@@ -102,11 +103,14 @@ type Campaign struct {
 	MinDelayMs int64  `json:"minDelayMs"`
 	MaxDelayMs int64  `json:"maxDelayMs"`
 	// Optional image sent with the message (the message becomes its caption).
-	AttachmentID int64  `json:"attachmentId,omitempty"`
-	CreatedAt    int64  `json:"createdAt"`
-	StartedAt    *int64 `json:"startedAt,omitempty"`
-	CompletedAt  *int64 `json:"completedAt,omitempty"`
-	Counts       Counts `json:"counts"`
+	AttachmentID int64 `json:"attachmentId,omitempty"`
+	// ScheduledAt (unix ms) makes a draft start by itself at that time.
+	ScheduledAt   *int64 `json:"scheduledAt,omitempty"`
+	ScheduleError string `json:"scheduleError,omitempty"`
+	CreatedAt     int64  `json:"createdAt"`
+	StartedAt     *int64 `json:"startedAt,omitempty"`
+	CompletedAt   *int64 `json:"completedAt,omitempty"`
+	Counts        Counts `json:"counts"`
 }
 
 type Counts struct {
@@ -128,6 +132,13 @@ func (s *Service) Create(ctx context.Context, c Campaign) (int64, error) {
 	if c.Mode == "" {
 		c.Mode = "local"
 	}
+	var sched any
+	if c.ScheduledAt != nil {
+		if *c.ScheduledAt <= s.now() {
+			return 0, ErrPastSchedule
+		}
+		sched = *c.ScheduledAt
+	}
 	var att any
 	if c.AttachmentID > 0 {
 		if _, err := s.GetAttachment(ctx, c.AttachmentID); err != nil {
@@ -142,8 +153,8 @@ func (s *Service) Create(ctx context.Context, c Campaign) (int64, error) {
 	}
 	defer tx.Rollback()
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO campaigns(name,template_id,list_id,mode,min_delay_ms,max_delay_ms,attachment_id,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, c.Name, c.TemplateID, c.ListID, c.Mode, c.MinDelayMs, c.MaxDelayMs, att, now, now).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO campaigns(name,template_id,list_id,mode,min_delay_ms,max_delay_ms,attachment_id,scheduled_at,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id`, c.Name, c.TemplateID, c.ListID, c.Mode, c.MinDelayMs, c.MaxDelayMs, att, sched, now, now).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -158,8 +169,10 @@ func (s *Service) Create(ctx context.Context, c Campaign) (int64, error) {
 func (s *Service) Get(ctx context.Context, id int64) (Campaign, error) {
 	var c Campaign
 	err := s.DB.QueryRowContext(ctx, `SELECT id,name,COALESCE(template_id,0),COALESCE(list_id,0),status,mode,
-		min_delay_ms,max_delay_ms,COALESCE(attachment_id,0),created_at,started_at,completed_at FROM campaigns WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.TemplateID, &c.ListID, &c.Status, &c.Mode, &c.MinDelayMs, &c.MaxDelayMs, &c.AttachmentID, &c.CreatedAt, &c.StartedAt, &c.CompletedAt)
+		min_delay_ms,max_delay_ms,COALESCE(attachment_id,0),scheduled_at,COALESCE(schedule_error,''),created_at,started_at,completed_at
+		FROM campaigns WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.TemplateID, &c.ListID, &c.Status, &c.Mode, &c.MinDelayMs, &c.MaxDelayMs, &c.AttachmentID,
+			&c.ScheduledAt, &c.ScheduleError, &c.CreatedAt, &c.StartedAt, &c.CompletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -285,10 +298,73 @@ func (s *Service) Start(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE campaigns SET status='running', started_at=?, updated_at=? WHERE id=?`, now, now, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE campaigns SET status='running', started_at=?, scheduled_at=NULL,
+		schedule_error=NULL, updated_at=? WHERE id=?`, now, now, id); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// Schedule sets (at != nil) or clears the start time of a draft.
+func (s *Service) Schedule(ctx context.Context, id int64, at *int64) error {
+	var v any
+	if at != nil {
+		if *at <= s.now() {
+			return ErrPastSchedule
+		}
+		v = *at
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE campaigns SET scheduled_at=?, schedule_error=NULL, updated_at=?
+		WHERE id=? AND status='draft'`, v, s.now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.Get(ctx, id); errors.Is(err, ErrNotFound) {
+			return ErrNotFound
+		}
+		return ErrInvalidState
+	}
+	return nil
+}
+
+// StartDue starts every scheduled draft whose time has come and returns how
+// many started. A campaign that can't start (empty list) keeps its draft
+// status, loses its schedule and records why, so it isn't retried forever.
+func (s *Service) StartDue(ctx context.Context) (int, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM campaigns WHERE status='draft' AND scheduled_at IS NOT NULL
+		AND scheduled_at<=? ORDER BY scheduled_at, id`, s.now())
+	if err != nil {
+		return 0, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	started := 0
+	for _, id := range ids {
+		err := s.Start(ctx, id)
+		switch {
+		case err == nil:
+			started++
+		case errors.Is(err, ErrInvalidState), errors.Is(err, ErrNotFound):
+			// started or cancelled meanwhile
+		case errors.Is(err, ErrEmptyAudience):
+			if _, err := s.DB.ExecContext(ctx, `UPDATE campaigns SET scheduled_at=NULL, schedule_error=?, updated_at=?
+				WHERE id=? AND status='draft'`, "Not started at the scheduled time: the contact list is empty.", s.now(), id); err != nil {
+				return started, err
+			}
+		default:
+			return started, err
+		}
+	}
+	return started, nil
 }
 
 func (s *Service) transition(ctx context.Context, id int64, from []string, to string) error {
@@ -339,4 +415,25 @@ func (s *Service) ActiveCount(ctx context.Context) (int, error) {
 // Render substitutes {{name}} and {{attr.key}}. Unknown keys render empty.
 func Render(body, name string, attrs map[string]string) string {
 	return message.Render(body, name, attrs)
+}
+
+// RunScheduler starts due scheduled campaigns every interval until ctx ends.
+// onStart is called after one or more campaigns started (to wake the queue).
+func (s *Service) RunScheduler(ctx context.Context, every time.Duration, log func(error), onStart func()) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		n, err := s.StartDue(ctx)
+		if err != nil && ctx.Err() == nil && log != nil {
+			log(err)
+		}
+		if n > 0 && onStart != nil {
+			onStart()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

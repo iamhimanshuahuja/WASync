@@ -363,6 +363,14 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 		err = d.Store.Resume(ctx, w0, id)
 	case "cancel":
 		err = d.Store.Cancel(ctx, w0, id)
+	case "schedule": // {"scheduledAt": ms} or {"scheduledAt": null} to unschedule
+		var in struct {
+			ScheduledAt *int64 `json:"scheduledAt"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err = d.Store.Schedule(ctx, w0, id, in.ScheduledAt)
 	default:
 		writeErr(w, 404, "unknown action")
 		return

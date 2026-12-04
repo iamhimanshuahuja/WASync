@@ -412,7 +412,7 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a := r.PathValue("action"); (a == "start" || a == "resume") && !d.licensed(w) {
+	if a := r.PathValue("action"); (a == "start" || a == "resume" || a == "schedule") && !d.licensed(w) {
 		return
 	}
 	var err error
@@ -425,6 +425,14 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 		err = d.Campaigns.Resume(r.Context(), id)
 	case "cancel":
 		err = d.Campaigns.Cancel(r.Context(), id)
+	case "schedule": // {"scheduledAt": ms} or {"scheduledAt": null} to unschedule
+		var in struct {
+			ScheduledAt *int64 `json:"scheduledAt"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err = d.Campaigns.Schedule(r.Context(), id, in.ScheduledAt)
 	default:
 		writeErr(w, 404, "unknown action")
 		return
@@ -751,7 +759,8 @@ func respondCode(w http.ResponseWriter, code int, v any, err error) {
 		writeErr(w, 404, err.Error())
 	case errors.Is(err, campaigns.ErrInvalidState):
 		writeErr(w, 409, err.Error())
-	case errors.Is(err, campaigns.ErrInvalidPhone), errors.Is(err, campaigns.ErrEmptyAudience):
+	case errors.Is(err, campaigns.ErrInvalidPhone), errors.Is(err, campaigns.ErrEmptyAudience),
+		errors.Is(err, campaigns.ErrPastSchedule):
 		writeErr(w, 400, err.Error())
 	default:
 		writeErr(w, 500, err.Error())

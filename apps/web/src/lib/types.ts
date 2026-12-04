@@ -67,6 +67,9 @@ export interface Campaign {
   minDelayMs: number;
   maxDelayMs: number;
   attachmentId?: number;
+  /** Unix ms: a draft with this set starts by itself at that time. */
+  scheduledAt?: number;
+  scheduleError?: string;
   createdAt: number;
   startedAt?: number;
   completedAt?: number;

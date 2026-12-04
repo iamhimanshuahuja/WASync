@@ -27,6 +27,7 @@ var (
 	ErrEmptyAudience    = errors.New("campaign list has no contacts")
 	ErrUnsupportedImage = errors.New("only JPEG, PNG or WebP images up to 5 MB are supported")
 	ErrInvalid          = errors.New("invalid input")
+	ErrPastSchedule     = fmt.Errorf("%w: the scheduled time has already passed; pick a time in the future", ErrInvalid)
 	ErrNoWAHA           = errors.New("No WhatsApp server is set up for this workspace yet. Your WASync administrator adds it.")
 )
 
@@ -310,14 +311,17 @@ type Campaign struct {
 	MinDelayMs   int64  `json:"minDelayMs"`
 	MaxDelayMs   int64  `json:"maxDelayMs"`
 	AttachmentID int64  `json:"attachmentId,omitempty"`
-	CreatedAt    int64  `json:"createdAt"`
-	StartedAt    *int64 `json:"startedAt,omitempty"`
-	CompletedAt  *int64 `json:"completedAt,omitempty"`
-	Counts       Counts `json:"counts"`
+	// ScheduledAt (unix ms) makes a draft start by itself at that time.
+	ScheduledAt   *int64 `json:"scheduledAt,omitempty"`
+	ScheduleError string `json:"scheduleError,omitempty"`
+	CreatedAt     int64  `json:"createdAt"`
+	StartedAt     *int64 `json:"startedAt,omitempty"`
+	CompletedAt   *int64 `json:"completedAt,omitempty"`
+	Counts        Counts `json:"counts"`
 }
 
 const campaignCols = `c.id, c.name, COALESCE(c.template_id,0), COALESCE(c.list_id,0), c.status, c.min_delay_ms, c.max_delay_ms,
-	COALESCE(c.attachment_id,0), c.created_at, c.started_at, c.completed_at,
+	COALESCE(c.attachment_id,0), c.scheduled_at, COALESCE(c.schedule_error,''), c.created_at, c.started_at, c.completed_at,
 	count(m.id) FILTER (WHERE m.status IN ('pending','sending')), count(m.id) FILTER (WHERE m.status='sent'),
 	count(m.id) FILTER (WHERE m.status='failed'), count(m.id) FILTER (WHERE m.status='unknown'),
 	count(m.id) FILTER (WHERE m.status='skipped'), count(m.id) FILTER (WHERE m.status='cancelled')`
@@ -325,11 +329,11 @@ const campaignCols = `c.id, c.name, COALESCE(c.template_id,0), COALESCE(c.list_i
 func scanCampaign(r pgx.Row) (Campaign, error) {
 	c := Campaign{Mode: "cloud"}
 	var created time.Time
-	var started, completed *time.Time
+	var sched, started, completed *time.Time
 	k := &c.Counts
 	err := r.Scan(&c.ID, &c.Name, &c.TemplateID, &c.ListID, &c.Status, &c.MinDelayMs, &c.MaxDelayMs, &c.AttachmentID,
-		&created, &started, &completed, &k.Pending, &k.Sent, &k.Failed, &k.Unknown, &k.Skipped, &k.Cancelled)
-	c.CreatedAt, c.StartedAt, c.CompletedAt = ms(created), msp(started), msp(completed)
+		&sched, &c.ScheduleError, &created, &started, &completed, &k.Pending, &k.Sent, &k.Failed, &k.Unknown, &k.Skipped, &k.Cancelled)
+	c.CreatedAt, c.StartedAt, c.CompletedAt, c.ScheduledAt = ms(created), msp(started), msp(completed), msp(sched)
 	return c, err
 }
 
@@ -358,6 +362,13 @@ func (s *Store) CreateCampaign(ctx context.Context, ws, userID string, c Campaig
 	if c.MinDelayMs < 0 || c.MaxDelayMs < c.MinDelayMs {
 		return 0, fmt.Errorf("%w: invalid delay range", ErrInvalid)
 	}
+	var sched any
+	if c.ScheduledAt != nil {
+		if *c.ScheduledAt <= time.Now().UnixMilli() {
+			return 0, ErrPastSchedule
+		}
+		sched = time.UnixMilli(*c.ScheduledAt)
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -384,8 +395,8 @@ func (s *Store) CreateCampaign(ctx context.Context, ws, userID string, c Campaig
 		att = c.AttachmentID
 	}
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO cloud_campaigns(workspace_id,name,template_id,list_id,attachment_id,min_delay_ms,max_delay_ms,created_by)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, ws, c.Name, c.TemplateID, c.ListID, att, c.MinDelayMs, c.MaxDelayMs, userID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO cloud_campaigns(workspace_id,name,template_id,list_id,attachment_id,min_delay_ms,max_delay_ms,created_by,scheduled_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, ws, c.Name, c.TemplateID, c.ListID, att, c.MinDelayMs, c.MaxDelayMs, userID, sched).Scan(&id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit(ctx)
@@ -448,13 +459,77 @@ func (s *Store) Start(ctx context.Context, ws string, id int64) error {
 	if err := tx.SendBatch(ctx, b).Close(); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE cloud_campaigns SET status='running', started_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE cloud_campaigns SET status='running', started_at=now(), scheduled_at=null,
+		schedule_error=null, updated_at=now() WHERE id=$1`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO cloud_workspace_state(workspace_id) VALUES($1) ON CONFLICT DO NOTHING`, ws); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// Schedule sets (at != nil) or clears the start time of a draft.
+func (s *Store) Schedule(ctx context.Context, ws string, id int64, at *int64) error {
+	var v any
+	if at != nil {
+		if *at <= time.Now().UnixMilli() {
+			return ErrPastSchedule
+		}
+		v = time.UnixMilli(*at)
+	}
+	tag, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=$1, schedule_error=null, updated_at=now()
+		WHERE id=$2 AND workspace_id=$3 AND status='draft'`, v, id, ws)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := s.Campaign(ctx, ws, id); err != nil {
+			return err
+		}
+		return ErrInvalidState
+	}
+	return nil
+}
+
+// StartDue starts scheduled drafts whose time has come, in any workspace.
+// Several workers may run it at once: Start locks the campaign row and only
+// starts a draft, so each campaign starts exactly once. A campaign that can't
+// start (empty list) loses its schedule and records why.
+func (s *Store) StartDue(ctx context.Context) (int, error) {
+	type due struct {
+		ws string
+		id int64
+	}
+	rows, err := s.DB.Query(ctx, `SELECT workspace_id::text, id FROM cloud_campaigns
+		WHERE status='draft' AND scheduled_at <= now() ORDER BY scheduled_at, id LIMIT 100`)
+	if err != nil {
+		return 0, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
+		var d due
+		return d, r.Scan(&d.ws, &d.id)
+	})
+	if err != nil {
+		return 0, err
+	}
+	started := 0
+	for _, d := range list {
+		err := s.Start(ctx, d.ws, d.id)
+		switch {
+		case err == nil:
+			started++
+		case errors.Is(err, ErrInvalidState), errors.Is(err, ErrNotFound):
+		case errors.Is(err, ErrEmptyAudience):
+			if _, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=null, updated_at=now(),
+				schedule_error='Not started at the scheduled time: the contact list is empty.' WHERE id=$1 AND status='draft'`, d.id); err != nil {
+				return started, err
+			}
+		default:
+			return started, err
+		}
+	}
+	return started, nil
 }
 
 func (s *Store) transition(ctx context.Context, ws string, id int64, from []string, to string) error {

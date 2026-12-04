@@ -150,6 +150,13 @@ func Start(o Options) (*App, error) {
 		a.wg.Add(1)
 		go func() { defer a.wg.Done(); a.Worker.Run(a.ctx) }()
 	}
+	// Scheduled campaigns start on time even with no dashboard open.
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.Campaigns.RunScheduler(a.ctx, 15*time.Second,
+			func(err error) { a.Log.Error("starting scheduled campaigns", "err", err) }, a.Worker.Nudge)
+	}()
 	// Plan details + operator-managed WAHA settings, refreshed periodically.
 	a.wg.Add(1)
 	go func() { defer a.wg.Done(); a.License.Run(a.ctx, 10*time.Minute) }()

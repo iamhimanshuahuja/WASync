@@ -63,11 +63,16 @@ func (w *Worker) sender(ctx context.Context, ws string) (waha.Sender, error) {
 func (w *Worker) Run(ctx context.Context, n int) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		t := time.NewTicker(30 * time.Second)
+		t := time.NewTicker(15 * time.Second)
 		defer t.Stop()
 		for {
 			if _, err := w.Recover(ctx); err != nil && ctx.Err() == nil {
 				w.Log.Error("recover", "err", err)
+			}
+			if n, err := w.Store.StartDue(ctx); err != nil && ctx.Err() == nil {
+				w.Log.Error("starting scheduled campaigns", "err", err)
+			} else if n > 0 {
+				w.Log.Info("started scheduled campaigns", "count", n)
 			}
 			select {
 			case <-ctx.Done():

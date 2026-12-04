@@ -63,7 +63,7 @@ paths:
   /api/campaigns/{id}/recipients:
     get: { summary: "Recipients with their message status. ?status=sent|pending|failed|unknown|skipped|cancelled, ?q= search name/phone, ?limit= (max 500), ?offset=. Before start: rows from the list with status draft", responses: { "200": { description: "{total, items[{phone, name, status, error?, sentAt?, updatedAt}]}" }, "404": { description: not found } } }
   /api/campaigns/{id}/{action}:
-    post: { security: [{ session: [], csrf: [] }], summary: "action = start | pause | resume | cancel", responses: { "200": { description: Campaign }, "409": { description: invalid state } } }
+    post: { security: [{ session: [], csrf: [] }], summary: "action = start | pause | resume | cancel | schedule. schedule takes {scheduledAt: unix ms | null} and only applies to drafts; start on a scheduled draft starts it now. Message variables: {{name}}, {{<column>}} (header normalized, e.g. {{due_amount}}), {{attr.<column>}}.", responses: { "200": { description: Campaign }, "400": { description: scheduled time in the past }, "409": { description: invalid state } } }
   /api/lists:
     get: { summary: Contact lists, responses: { "200": { description: ok } } }
     post: { security: [{ session: [], csrf: [] }], summary: Create list, responses: { "201": { description: ok } } }
