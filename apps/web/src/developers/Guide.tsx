@@ -37,7 +37,12 @@ const SINGLE: { title: string; text: string; call: Call }[] = [
     text: "The answer comes back at once with an id and status pending. The Idempotency-Key, such as your order number, makes sure a repeated request never sends twice.",
     call: { method: "POST", path: "/messages", headers: { "Idempotency-Key": "order-1001" }, body: { phone: "+919876543210", name: "Ravi", body: "Hi {{name}}, your order is ready." } },
   },
-  { title: "Check if it was sent", text: "Replace 1 with the id from the step before. The status becomes sent, or failed with the reason in error.", call: { method: "GET", path: "/messages/1" } },
+  {
+    title: "Or send to several numbers at once",
+    text: "Use phones instead of phone, up to 100 numbers. Everyone gets the same text, and the answer has one id per person. For more people, or a name for each, run a campaign.",
+    call: { method: "POST", path: "/messages", headers: { "Idempotency-Key": "notice-1" }, body: { phones: ["+919876543210", "+919876543211"], body: "Our shop is closed tomorrow." } },
+  },
+  { title: "Check if it was sent", text: "Replace 1 with an id you got when sending. The status becomes sent, or failed with the reason in error.", call: { method: "GET", path: "/messages/1" } },
 ];
 
 const CAMPAIGN: typeof SINGLE = [
@@ -60,7 +65,7 @@ export function Guide({ secret }: { secret: string }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap justify-between gap-3">
         <div className="flex rounded-lg bg-muted p-1" role="group" aria-label="What to do">
-          <button className={choice(flow === "single")} aria-pressed={flow === "single"} onClick={() => setFlow("single")}>Send one message</button>
+          <button className={choice(flow === "single")} aria-pressed={flow === "single"} onClick={() => setFlow("single")}>Send messages</button>
           <button className={choice(flow === "campaign")} aria-pressed={flow === "campaign"} onClick={() => setFlow("campaign")}>Run a campaign</button>
         </div>
         <div className="flex rounded-lg bg-muted p-1" role="group" aria-label="Language">

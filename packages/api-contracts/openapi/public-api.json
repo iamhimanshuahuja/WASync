@@ -21,7 +21,7 @@
     },
     {
       "name": "Messages",
-      "description": "One message to one person"
+      "description": "One message to one or a few people"
     },
     {
       "name": "Campaigns",
@@ -73,8 +73,8 @@
           "Messages"
         ],
         "operationId": "sendMessage",
-        "summary": "Send one message",
-        "description": "Queues one WhatsApp message to one person and answers straight away with status `pending`. The sender delivers it from your connected number, a few seconds apart from other messages. Read the result with `GET /messages/{id}`.\n\nSend an `Idempotency-Key` header (for example your order number) so that a repeated request never sends the message twice: the same key returns the first message with status 200.\n\nOnly message people who agreed to hear from you.\n\nNeeds a token with **full** access.",
+        "summary": "Send a message to one or several people",
+        "description": "Queues a WhatsApp message and answers straight away with status `pending`. The sender delivers it from your connected number, a few seconds apart from other messages. Read the result with `GET /messages/{id}`.\n\n- **One number:** send `phone`. The answer is the message.\n- **Several numbers:** send `phones`, up to 100. Everyone gets the same text. The answer has one entry in `messages` per person, and `errors` lists numbers that aren't valid; the rest are still sent. A number listed twice gets one message. For more people, or a different name for each, use a campaign.\n\nSend an `Idempotency-Key` header (for example your order number) so that a repeated request never sends twice: the same key returns the first answer's messages with status 200.\n\nOnly message people who agreed to hear from you.\n\nNeeds a token with **full** access.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -94,12 +94,22 @@
                 "$ref": "#/components/schemas/NewMessage"
               },
               "examples": {
-                "text": {
-                  "summary": "Text",
+                "one": {
+                  "summary": "One number",
                   "value": {
                     "phone": "+919876543210",
                     "name": "Ravi",
                     "body": "Hi {{name}}, your order is ready."
+                  }
+                },
+                "several": {
+                  "summary": "Several numbers",
+                  "value": {
+                    "phones": [
+                      "+919876543210",
+                      "+919876543211"
+                    ],
+                    "body": "Our shop is closed tomorrow."
                   }
                 },
                 "template": {
@@ -120,21 +130,35 @@
         },
         "responses": {
           "202": {
-            "description": "Queued",
+            "description": "Queued. One message for phone, a list for phones",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Message"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Message"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QueuedMessages"
+                    }
+                  ]
                 }
               }
             }
           },
           "200": {
-            "description": "This Idempotency-Key was used before; the original message is returned",
+            "description": "This Idempotency-Key was used before; the original messages are returned. One message for phone, a list for phones",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Message"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Message"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QueuedMessages"
+                    }
+                  ]
                 }
               }
             }
@@ -1383,13 +1407,19 @@
       },
       "NewMessage": {
         "type": "object",
-        "required": [
-          "phone"
-        ],
         "properties": {
           "phone": {
             "type": "string",
             "description": "With country code (+919876543210), or a local number plus defaultCountryCode"
+          },
+          "phones": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Several numbers instead of phone, written the same way"
           },
           "defaultCountryCode": {
             "type": "string",
@@ -1420,7 +1450,8 @@
             "format": "int64",
             "description": "An image from POST /attachments; the text becomes its caption"
           }
-        }
+        },
+        "description": "Send phone or phones, and body, templateId or attachmentId"
       },
       "Message": {
         "type": "object",
@@ -1907,6 +1938,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Recipient"
+            }
+          }
+        }
+      },
+      "QueuedMessages": {
+        "type": "object",
+        "required": [
+          "messages",
+          "errors"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "phone",
+                "error"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "description": "Position in phones, from 0"
+                },
+                "phone": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
             }
           }
         }

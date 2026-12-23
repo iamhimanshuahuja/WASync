@@ -144,11 +144,12 @@ func TestAPITokens(t *testing.T) {
 	}
 
 	// one message, exactly once per key
+	sender := full
 	send := func(key string, body map[string]any) (int, map[string]any) {
 		j, _ := json.Marshal(body)
 		req, _ := http.NewRequest("POST", srv.URL+"/api/v1/messages", bytes.NewReader(j))
 		req.Header.Set("Idempotency-Key", key)
-		code, out, _ := full.send(req)
+		code, out, _ := sender.send(req)
 		return code, out
 	}
 	hello := map[string]any{"phone": "9876543210", "defaultCountryCode": "91", "name": "Ravi", "body": "Hi {{name}}, due {{due}}", "attributes": map[string]string{"due": "500"}}
@@ -201,6 +202,49 @@ func TestAPITokens(t *testing.T) {
 		t.Fatalf("opted-out contact %v", m)
 	}
 
+	// several numbers in one request: one message each, bad ones reported
+	// (its own token, to stay under the rate limit)
+	bulkID, bulk := create(owner, "full", nil)
+	sender = bulk
+	many := map[string]any{"phones": []string{"9000000011", "12", "+919000000012", "+91 90000 00011"}, "defaultCountryCode": "91", "body": "Shop closed today"}
+	code, q := send("notice-1", many)
+	if code != 202 || len(q["messages"].([]any)) != 2 || len(q["errors"].([]any)) != 1 || q["errors"].([]any)[0].(map[string]any)["index"] != 1.0 {
+		t.Fatalf("several numbers %d %v", code, q)
+	}
+	code, q2 := send("notice-1", many)
+	if code != 200 || q2["messages"].([]any)[1].(map[string]any)["id"] != q["messages"].([]any)[1].(map[string]any)["id"] {
+		t.Fatalf("several numbers, repeated %d %v", code, q2)
+	}
+	// a reused key queues nothing, not even for the new number listed first
+	if code, _ := send("notice-1", map[string]any{"phones": []string{"+919000000013", "+919000000012"}, "body": "Different"}); code != 409 {
+		t.Fatalf("several numbers, key reused: %d", code)
+	}
+	tooMany := make([]string, store.MaxPhones+1)
+	for i := range tooMany {
+		tooMany[i] = "+919000000011"
+	}
+	for name, b := range map[string]map[string]any{
+		"none": {"phones": []string{}, "body": "x"}, "all bad": {"phones": []string{"1"}, "body": "x"},
+		"both": {"phone": "+919000000011", "phones": []string{"+919000000012"}, "body": "x"}, "too many": {"phones": tooMany, "body": "x"},
+	} {
+		if code, _ := send("", b); code != 400 {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+	if s, _ := st.Status(ctx, ws, time.UTC); s.Pending != 2 {
+		t.Fatalf("pending %+v", s)
+	}
+	step()
+	step()
+	if got := strings.Join(snd.texts[1:], ";"); got != "919000000011@c.us|Shop closed today;919000000012@c.us|Shop closed today" {
+		t.Fatalf("several numbers sent %s", got)
+	}
+	snd.texts = snd.texts[:1]
+	if _, u, _ := owner.do("GET", "/api/tokens/"+bulkID+"/usage", nil); u["token"].(map[string]any)["messages"].(float64) != 2 {
+		t.Fatalf("usage %v", u["token"])
+	}
+	sender = full
+
 	// a whole campaign through the API, with a single message overtaking it
 	_, l, _ := full.do("POST", "/api/v1/lists", map[string]any{"name": "API list"})
 	full.do("POST", "/api/v1/lists/"+itoa(int(l["id"].(float64)))+"/contacts", map[string]any{"consentSource": "form",
@@ -227,7 +271,7 @@ func TestAPITokens(t *testing.T) {
 	if _, camp, _ = full.do("GET", "/api/v1/campaigns/"+cid, nil); camp["status"] != "completed" {
 		t.Fatalf("campaign %v", camp)
 	}
-	if _, page, _ := owner.do("GET", "/api/messages?limit=2", nil); page["total"].(float64) != 5 || len(page["items"].([]any)) != 2 {
+	if _, page, _ := owner.do("GET", "/api/messages?limit=2", nil); page["total"].(float64) != 7 || len(page["items"].([]any)) != 2 {
 		t.Fatalf("messages page %v", page)
 	}
 
@@ -249,7 +293,7 @@ func TestAPITokens(t *testing.T) {
 	if _, _, list := m1.do("GET", "/api/tokens", nil); len(list) != 1 {
 		t.Fatalf("a member sees %d tokens", len(list))
 	}
-	if _, _, list := owner.do("GET", "/api/tokens", nil); len(list) != 3 {
+	if _, _, list := owner.do("GET", "/api/tokens", nil); len(list) != 4 {
 		t.Fatalf("the owner sees %d tokens", len(list))
 	}
 	if code, _, _ := m1.do("POST", "/api/tokens/"+fullID+"/revoke", nil); code != 404 {

@@ -210,12 +210,20 @@ func (d *Deps) queueMessage(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	m, created, err := d.Store.QueueMessage(r.Context(), wsID(r), token(r).ID, r.Header.Get("Idempotency-Key"), in)
+	var out any
+	var created bool
+	var err error
+	key := r.Header.Get("Idempotency-Key")
+	if in.Phones != nil {
+		out, created, err = d.Store.QueueMessages(r.Context(), wsID(r), token(r).ID, key, in)
+	} else {
+		out, created, err = d.Store.QueueMessage(r.Context(), wsID(r), token(r).ID, key, in)
+	}
 	code := 202
 	if !created {
 		code = 200
 	}
-	respond(w, code, m, err)
+	respond(w, code, out, err)
 }
 
 func (d *Deps) getMessage(w http.ResponseWriter, r *http.Request) {

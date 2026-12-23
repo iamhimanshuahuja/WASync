@@ -92,7 +92,8 @@ served routes differ. The web app shows it with Swagger UI under **API**
   quota, suppression list and "Pause all", ahead of campaign messages and
   followed by a 3 to 8 second pause. `Idempotency-Key` makes repeating a request
   safe: same key and message returns the original (200), same key and another
-  message is refused (409).
+  message is refused (409). `phones` (up to 100) instead of `phone` queues the
+  same text to each number in one transaction and returns `{messages, errors}`.
 
 For the web app (sign-in session + workspace header):
 
