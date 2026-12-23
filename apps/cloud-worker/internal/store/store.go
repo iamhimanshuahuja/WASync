@@ -662,25 +662,26 @@ func (s *Store) Status(ctx context.Context, ws string, loc *time.Location) (Work
 	st := WorkerStatus{State: "idle"}
 	now := time.Now().In(loc)
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	var paused bool
+	var paused, single bool // single: API messages without a campaign are waiting
 	var upd *time.Time
 	err := s.DB.QueryRow(ctx, `SELECT
 		COALESCE((SELECT paused FROM cloud_workspace_state WHERE workspace_id=$1), false),
 		COALESCE((SELECT state FROM cloud_workspace_state WHERE workspace_id=$1), 'idle'),
 		COALESCE((SELECT detail FROM cloud_workspace_state WHERE workspace_id=$1), ''),
 		(SELECT max(updated_at) FROM cloud_messages WHERE workspace_id=$1),
-		(SELECT count(*) FROM cloud_messages m JOIN cloud_campaigns c ON c.id=m.campaign_id
-		  WHERE m.workspace_id=$1 AND m.status='pending' AND c.status IN ('running','paused')),
+		(SELECT count(*) FROM cloud_messages m LEFT JOIN cloud_campaigns c ON c.id=m.campaign_id
+		  WHERE m.workspace_id=$1 AND m.status='pending' AND (m.campaign_id IS NULL OR c.status IN ('running','paused'))),
+		EXISTS (SELECT 1 FROM cloud_messages WHERE workspace_id=$1 AND campaign_id IS NULL AND status='pending'),
 		(SELECT count(*) FROM cloud_messages WHERE workspace_id=$1 AND status='sent' AND sent_at >= $2),
 		COALESCE((SELECT id FROM cloud_campaigns WHERE workspace_id=$1 AND status='running' ORDER BY started_at LIMIT 1), 0)`,
-		ws, day).Scan(&paused, &st.State, &st.Detail, &upd, &st.Pending, &st.SentToday, &st.ActiveCampaign)
+		ws, day).Scan(&paused, &st.State, &st.Detail, &upd, &st.Pending, &single, &st.SentToday, &st.ActiveCampaign)
 	if paused {
 		st.State, st.Detail = "paused", "all campaigns paused"
 	}
 	switch {
-	case st.State == "idle" && st.ActiveCampaign > 0:
+	case st.State == "idle" && (st.ActiveCampaign > 0 || single):
 		st.State = "processing"
-	case st.State == "processing" && st.ActiveCampaign == 0: // last campaign just finished
+	case st.State == "processing" && st.ActiveCampaign == 0 && !single: // everything just finished
 		st.State = "idle"
 	}
 	if upd != nil {

@@ -7,6 +7,8 @@
 //
 // Images are shown with <img src>, which cannot send headers, so attachment
 // URLs carry a short-lived HMAC "media token" bound to the workspace instead.
+//
+// /api/v1 is the public API for customers' own systems; see v1.go.
 package api
 
 import (
@@ -59,6 +61,7 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	wsKey
+	tokenKey
 )
 
 func user(r *http.Request) auth.User { return r.Context().Value(userKey).(auth.User) }
@@ -169,6 +172,12 @@ func Routes(d *Deps) http.Handler {
 	})
 	ws.HandleFunc("POST /api/queue/pause", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, true) })
 	ws.HandleFunc("POST /api/queue/resume", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, false) })
+	ws.HandleFunc("GET /api/messages", d.listMessages)
+	ws.HandleFunc("GET /api/tokens", d.listTokens)
+	ws.HandleFunc("POST /api/tokens", d.createToken)
+	ws.HandleFunc("POST /api/tokens/{id}/revoke", d.revokeToken)
+	ws.HandleFunc("GET /api/tokens/{id}/usage", d.tokenUsage)
+	mux.Handle("/api/v1/", d.v1(ws))
 	mux.Handle("/api/", d.signedIn(d.inWorkspace(ws)))
 
 	if d.WebDir != "" {
@@ -181,14 +190,19 @@ func wsID(r *http.Request) string { return ws(r) }
 
 // ---- middleware ----
 
+func bearer(r *http.Request) (string, bool) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return strings.TrimSpace(token), ok
+}
+
 func (d *Deps) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		token, ok := bearer(r)
 		if !ok {
 			writeErr(w, 401, "sign in to continue")
 			return
 		}
-		u, err := d.Auth.Verify(r.Context(), strings.TrimSpace(token))
+		u, err := d.Auth.Verify(r.Context(), token)
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeErr(w, 401, "your session has ended; sign in again")
 			return
@@ -240,7 +254,7 @@ func (d *Deps) cors(next http.Handler) http.Handler {
 			h.Add("Vary", "Origin")
 			if r.Method == http.MethodOptions {
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-WASync-Workspace")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-WASync-Workspace")
 				h.Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -340,7 +354,8 @@ func (d *Deps) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Deps) createCampaign(w http.ResponseWriter, r *http.Request) {
-	var c store.Campaign
+	// Left out, the delays are the same safe defaults as in the database.
+	c := store.Campaign{MinDelayMs: 8000, MaxDelayMs: 20000}
 	if !decode(w, r, &c) {
 		return
 	}
@@ -528,7 +543,7 @@ func respond(w http.ResponseWriter, code int, v any, err error) {
 		writeJSON(w, code, v)
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, 404, err.Error())
-	case errors.Is(err, store.ErrInvalidState):
+	case errors.Is(err, store.ErrInvalidState), errors.Is(err, store.ErrKeyReused), errors.Is(err, store.ErrMessageNotPending):
 		writeErr(w, 409, err.Error())
 	case errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrEmptyAudience), errors.Is(err, store.ErrUnsupportedImage),
 		errors.Is(err, message.ErrInvalidPhone):

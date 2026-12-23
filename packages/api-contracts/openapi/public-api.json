@@ -1,0 +1,1916 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "WASync API",
+    "version": "1.0",
+    "description": "Send WhatsApp messages and run campaigns from your own software.\n\n1. Create a token on the **Tokens** tab and press **Authorize** here to try it.\n2. Send it with every request: `Authorization: Bearer wsk_…`\n3. Up to 120 requests a minute per token.\n\n**Try it out** uses your real account: messages you send here are really sent.\n\nErrors look like `{\"error\": \"what went wrong\"}`. Times are Unix milliseconds."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "apiToken": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Messages",
+      "description": "One message to one person"
+    },
+    {
+      "name": "Campaigns",
+      "description": "One template to a whole list"
+    },
+    {
+      "name": "Contacts"
+    },
+    {
+      "name": "Templates",
+      "description": "Texts and images"
+    }
+  ],
+  "paths": {
+    "/account": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getAccount",
+        "summary": "Check your token",
+        "description": "Shows which workspace the token belongs to, how much of the quota is used and whether WhatsApp is connected. A good first call.",
+        "responses": {
+          "200": {
+            "description": "Account details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/messages": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "sendMessage",
+        "summary": "Send one message",
+        "description": "Queues one WhatsApp message to one person and answers straight away with status `pending`. The sender delivers it from your connected number, a few seconds apart from other messages. Read the result with `GET /messages/{id}`.\n\nSend an `Idempotency-Key` header (for example your order number) so that a repeated request never sends the message twice: the same key returns the first message with status 200.\n\nOnly message people who agreed to hear from you.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Any text up to 200 characters that identifies this message in your system",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              },
+              "examples": {
+                "text": {
+                  "summary": "Text",
+                  "value": {
+                    "phone": "+919876543210",
+                    "name": "Ravi",
+                    "body": "Hi {{name}}, your order is ready."
+                  }
+                },
+                "template": {
+                  "summary": "From a template",
+                  "value": {
+                    "phone": "9876543210",
+                    "defaultCountryCode": "91",
+                    "name": "Ravi",
+                    "templateId": 1,
+                    "attributes": {
+                      "due_amount": "500"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "This Idempotency-Key was used before; the original message is returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "listMessages",
+        "summary": "List messages",
+        "description": "Messages sent one at a time through the API, newest first. Campaign messages are under `/campaigns/{id}/recipients`.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only this status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "sending",
+                "sent",
+                "failed",
+                "unknown",
+                "skipped",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to return, up to 500",
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip",
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/messages/{id}": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "getMessage",
+        "summary": "Get a message",
+        "description": "The message and its current status.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Message id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/messages/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "cancelMessage",
+        "summary": "Cancel a message",
+        "description": "Works only while the message is still `pending`.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Message id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/lists": {
+      "get": {
+        "tags": [
+          "Contacts"
+        ],
+        "operationId": "getLists",
+        "summary": "List contact lists",
+        "description": "All contact lists of the workspace, newest first.",
+        "responses": {
+          "200": {
+            "description": "Contact lists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactList"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Contacts"
+        ],
+        "operationId": "createList",
+        "summary": "Create a contact list",
+        "description": "Creates an empty list. Add people with `POST /lists/{id}/contacts`.\n\nNeeds a token with **full** access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContactList"
+              },
+              "examples": {
+                "list": {
+                  "value": {
+                    "name": "Diwali customers"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactListRef"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/lists/{id}/contacts": {
+      "post": {
+        "tags": [
+          "Contacts"
+        ],
+        "operationId": "addContacts",
+        "summary": "Add contacts to a list",
+        "description": "Adds or updates contacts by phone number. Rows with a bad number are reported in `errors`; the rest are saved.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "List id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContacts"
+              },
+              "examples": {
+                "contacts": {
+                  "value": {
+                    "consentSource": "website form",
+                    "defaultCountryCode": "91",
+                    "contacts": [
+                      {
+                        "phone": "9876543210",
+                        "name": "Ravi",
+                        "attributes": {
+                          "due_amount": "500"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Import result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/suppressions": {
+      "post": {
+        "tags": [
+          "Contacts"
+        ],
+        "operationId": "suppress",
+        "summary": "Never message a number",
+        "description": "Adds a number to the do-not-message list. Nothing is sent to it any more, from campaigns or the API.\n\nNeeds a token with **full** access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Suppression"
+              },
+              "examples": {
+                "optOut": {
+                  "value": {
+                    "phone": "+919876543210",
+                    "reason": "asked to stop"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/templates": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "getTemplates",
+        "summary": "List templates",
+        "description": "All message templates of the workspace, newest first.",
+        "responses": {
+          "200": {
+            "description": "Templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Template"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "createTemplate",
+        "summary": "Create a template",
+        "description": "`{{name}}` and `{{your_column}}` are replaced for each contact.\n\nNeeds a token with **full** access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTemplate"
+              },
+              "examples": {
+                "template": {
+                  "value": {
+                    "name": "Payment reminder",
+                    "body": "Hi {{name}}, ₹{{due_amount}} is due."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/attachments": {
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "uploadImage",
+        "summary": "Upload an image",
+        "description": "JPEG, PNG or WebP, up to 5 MB. Use the returned `id` as `attachmentId` in a message or campaign.\n\nNeeds a token with **full** access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns": {
+      "get": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "getCampaigns",
+        "summary": "List campaigns",
+        "description": "The latest 200 campaigns with their counts.",
+        "responses": {
+          "200": {
+            "description": "Campaigns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Campaign"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "createCampaign",
+        "summary": "Create a campaign",
+        "description": "Creates a draft from a template and a contact list. It starts when you call `start`, or by itself at `scheduledAt`.\n\nNeeds a token with **full** access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCampaign"
+              },
+              "examples": {
+                "campaign": {
+                  "value": {
+                    "name": "Diwali offer",
+                    "templateId": 1,
+                    "listId": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The draft campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}": {
+      "get": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "getCampaign",
+        "summary": "Get a campaign",
+        "description": "The campaign with its status and counts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/recipients": {
+      "get": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "getRecipients",
+        "summary": "List a campaign's recipients",
+        "description": "Each person in the campaign and what happened to their message.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only this status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "pending",
+                "sending",
+                "sent",
+                "failed",
+                "unknown",
+                "skipped",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search in name and phone",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to return, up to 500",
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip",
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of recipients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/start": {
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "startCampaign",
+        "summary": "Start a campaign",
+        "description": "Starts a draft now.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/schedule": {
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "scheduleCampaign",
+        "summary": "Schedule a campaign",
+        "description": "Sets the start time of a draft, or removes it with `null`.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              "examples": {
+                "remove": {
+                  "summary": "Remove the start time",
+                  "value": {
+                    "scheduledAt": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/pause": {
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "pauseCampaign",
+        "summary": "Pause a campaign",
+        "description": "Stops sending until you resume it.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/resume": {
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "resumeCampaign",
+        "summary": "Resume a campaign",
+        "description": "Continues a paused campaign.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/campaigns/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Campaigns"
+        ],
+        "operationId": "cancelCampaign",
+        "summary": "Cancel a campaign",
+        "description": "Cancels every message that hasn't been sent yet. This can't be undone.\n\nNeeds a token with **full** access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Campaign id",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API token from the Tokens tab (wsk_…)"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Something in the request is wrong",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The token is missing, wrong, expired or revoked",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The token is read-only, or the plan doesn't include the API",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found in this workspace",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Not possible in the current state, or the Idempotency-Key was used for another message",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The file is too large",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Too many requests; wait as long as Retry-After says",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "token",
+          "sender",
+          "whatsapp"
+        ],
+        "properties": {
+          "token": {
+            "type": "object",
+            "required": [
+              "name",
+              "access"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "full"
+                ]
+              }
+            }
+          },
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "license": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expired"
+                ]
+              },
+              "planName": {
+                "type": "string"
+              },
+              "quota": {
+                "type": "integer"
+              },
+              "used": {
+                "type": "integer"
+              },
+              "expiresAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "End of the license (Unix time in milliseconds)"
+              }
+            }
+          },
+          "whatsapp": {
+            "type": "object",
+            "required": [
+              "connected"
+            ],
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "phone": {
+                "type": "string"
+              }
+            }
+          },
+          "sender": {
+            "type": "object",
+            "required": [
+              "state",
+              "pending",
+              "sentToday"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "processing",
+                  "paused",
+                  "waha_disconnected",
+                  "license_expired",
+                  "quota_exhausted",
+                  "error"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              },
+              "activeCampaignId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pending": {
+                "type": "integer"
+              },
+              "sentToday": {
+                "type": "integer"
+              },
+              "updatedAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Last change (Unix time in milliseconds)"
+              }
+            }
+          }
+        }
+      },
+      "NewMessage": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "With country code (+919876543210), or a local number plus defaultCountryCode"
+          },
+          "defaultCountryCode": {
+            "type": "string",
+            "description": "Used for numbers without a country code, e.g. 91"
+          },
+          "name": {
+            "type": "string",
+            "description": "Fills {{name}}"
+          },
+          "body": {
+            "type": "string",
+            "description": "The text. Send this or templateId; optional with an image."
+          },
+          "templateId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Use a saved template instead of body"
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the other {{variables}} in the text"
+          },
+          "attachmentId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "An image from POST /attachments; the text becomes its caption"
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "required": [
+          "id",
+          "phone",
+          "name",
+          "body",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "The final text"
+          },
+          "attachmentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "sending",
+              "sent",
+              "failed",
+              "unknown",
+              "skipped",
+              "cancelled"
+            ],
+            "description": "pending: waiting. sending: on its way. sent: accepted by WhatsApp. failed: not sent, see error. unknown: may have been delivered, never sent again by itself. skipped: the person opted out. cancelled: cancelled before sending."
+          },
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was queued (Unix time in milliseconds)"
+          },
+          "sentAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was sent (Unix time in milliseconds)"
+          }
+        }
+      },
+      "MessagePage": {
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          }
+        }
+      },
+      "NewContactList": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ContactListRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ContactList": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "contactCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contactCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "NewContacts": {
+        "type": "object",
+        "required": [
+          "consentSource",
+          "contacts"
+        ],
+        "properties": {
+          "consentSource": {
+            "type": "string",
+            "description": "How these people agreed to get messages"
+          },
+          "defaultCountryCode": {
+            "type": "string",
+            "description": "Used for numbers without a country code, e.g. 91"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "phone"
+              ],
+              "properties": {
+                "phone": {
+                  "type": "string",
+                  "description": "With country code (+919876543210), or a local number plus defaultCountryCode"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Values for the other {{variables}} in the text"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ImportResult": {
+        "type": "object",
+        "required": [
+          "imported",
+          "errors"
+        ],
+        "properties": {
+          "imported": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "error"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "description": "Position in contacts, from 0"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Suppression": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "With + and country code"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "NewTemplate": {
+        "type": "object",
+        "required": [
+          "name",
+          "body"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "body"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "Attachment": {
+        "type": "object",
+        "required": [
+          "id",
+          "fileName",
+          "mimeType",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      },
+      "NewCampaign": {
+        "type": "object",
+        "required": [
+          "name",
+          "templateId",
+          "listId"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "listId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attachmentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minDelayMs": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 8000,
+            "description": "Shortest pause between two messages"
+          },
+          "maxDelayMs": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 20000,
+            "description": "Longest pause between two messages. Short pauses can get a WhatsApp number blocked."
+          },
+          "scheduledAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Start by itself at this time (Unix time in milliseconds)"
+          }
+        }
+      },
+      "Schedule": {
+        "type": "object",
+        "required": [
+          "scheduledAt"
+        ],
+        "properties": {
+          "scheduledAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix time in milliseconds, or null"
+          }
+        }
+      },
+      "Campaign": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "counts",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "listId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attachmentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "running",
+              "paused",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "cloud"
+            ]
+          },
+          "minDelayMs": {
+            "type": "integer"
+          },
+          "maxDelayMs": {
+            "type": "integer"
+          },
+          "scheduledAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Start time (Unix time in milliseconds)"
+          },
+          "scheduleError": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Created (Unix time in milliseconds)"
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Started (Unix time in milliseconds)"
+          },
+          "completedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Finished (Unix time in milliseconds)"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "pending": {
+                "type": "integer"
+              },
+              "sent": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer"
+              },
+              "unknown": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "integer"
+              },
+              "cancelled": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "Recipient": {
+        "type": "object",
+        "required": [
+          "phone",
+          "name",
+          "status",
+          "updatedAt"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending",
+              "sending",
+              "sent",
+              "failed",
+              "unknown",
+              "skipped",
+              "cancelled"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was sent (Unix time in milliseconds)"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last change (Unix time in milliseconds)"
+          }
+        }
+      },
+      "RecipientPage": {
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recipient"
+            }
+          }
+        }
+      }
+    }
+  }
+}

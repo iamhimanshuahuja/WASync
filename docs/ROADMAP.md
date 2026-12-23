@@ -33,6 +33,7 @@ Go launcher/server/worker, SQLite + migrations, port fallback and safe port chan
 - [x] Cloud worker with workspace leases (Go, reusing `pkg/{waha,importer,message}` over Postgres); tests for outcomes, recovery, leases across 4 workers, quota, pause
 - [x] One-time WhatsApp setup in both apps: own WAHA session per workspace, QR code to link the phone, sending waits until linked
 - [x] Two kinds of customers, set per plan: Desktop only, or Desktop + Web app (`plans.features.web_app`, enforced by the cloud API and `reserve_quota_ws`)
+- [x] Public API (`/api/v1`) with workspace API tokens (usage, revoke), single messages, step-by-step guide and Swagger docs in the web app
 - [x] Docker image (web app + API + sender) and `deploy/cloud` Compose with Caddy HTTPS
 - [ ] Deploy: Supabase project, server/domain (one web app for customers and admins)
 - [ ] Optional cloud sync of desktop data with explicit consent

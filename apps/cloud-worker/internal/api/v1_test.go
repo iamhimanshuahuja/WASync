@@ -1,0 +1,292 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iamhimanshuahuja/wasync/apps/cloud-worker/internal/store"
+	"github.com/iamhimanshuahuja/wasync/apps/cloud-worker/internal/testdb"
+	"github.com/iamhimanshuahuja/wasync/apps/cloud-worker/internal/worker"
+	"github.com/iamhimanshuahuja/wasync/apps/local-app/pkg/waha"
+)
+
+// The published contract and the served routes must list the same endpoints.
+func TestPublicAPIContract(t *testing.T) {
+	raw, err := os.ReadFile("../../../../packages/api-contracts/openapi/public-api.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct{ Description string }
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	served := map[string]bool{}
+	for _, r := range v1Routes {
+		served[r.method+" "+r.path] = true
+		op, ok := spec.Paths[r.path][strings.ToLower(r.method)]
+		if !ok {
+			t.Errorf("%s %s is not in public-api.json", r.method, r.path)
+		}
+		if r.write != strings.Contains(op.Description, "**full** access") {
+			t.Errorf("%s %s: access level differs from public-api.json", r.method, r.path)
+		}
+	}
+	for p, ops := range spec.Paths {
+		for m := range ops {
+			if !served[strings.ToUpper(m)+" "+p] {
+				t.Errorf("%s %s is documented but not served", strings.ToUpper(m), p)
+			}
+		}
+	}
+}
+
+func TestLimiter(t *testing.T) {
+	l, now := &limiter{}, time.Now()
+	for i := range tokenBurst {
+		if l.take(1, now) != 0 {
+			t.Fatalf("request %d of the burst refused", i)
+		}
+	}
+	if l.take(1, now) <= 0 {
+		t.Fatal("over the burst")
+	}
+	if l.take(2, now) != 0 {
+		t.Fatal("tokens must not share a bucket")
+	}
+	if l.take(1, now.Add(time.Second)) != 0 {
+		t.Fatal("refill")
+	}
+}
+
+func TestAPITokens(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	uid, ws := testdb.Seed(t, pool, 50)
+	_, otherWS := testdb.Seed(t, pool, 50)
+	var member string
+	pool.QueryRow(ctx, `INSERT INTO auth.users VALUES (gen_random_uuid()) RETURNING id::text`).Scan(&member)
+	pool.Exec(ctx, `INSERT INTO workspace_members VALUES ($1,$2,'member')`, ws, member)
+
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, snd := &store.Store{DB: pool}, &sender{}
+	wk := &worker.Worker{DB: pool, Store: st, ID: "t", Log: quiet,
+		Sender: func(context.Context, string) (waha.Sender, error) { return snd, nil }}
+	srv := httptest.NewServer(Routes(&Deps{Store: st, Worker: wk, Auth: tokens{"owner": uid, "member": member},
+		MediaSecret: bytes.Repeat([]byte{7}, 32), StartedAt: time.Now(), Log: quiet}))
+	defer srv.Close()
+	owner := client{t: t, srv: srv, tok: "owner", ws: ws}
+	step := func() { // send the next message without waiting for the pacing delay
+		t.Helper()
+		pool.Exec(ctx, `UPDATE cloud_workspace_state SET next_send_at=now()`)
+		if _, err := wk.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	create := func(c client, access string, exp any) (string, client) {
+		t.Helper()
+		code, out, _ := c.do("POST", "/api/tokens", map[string]any{"name": "Shop", "access": access, "expiresAt": exp})
+		if code != 201 {
+			t.Fatalf("create token %d %v", code, out)
+		}
+		return itoa(int(out["token"].(map[string]any)["id"].(float64))), client{t: t, srv: srv, tok: out["secret"].(string)}
+	}
+
+	for _, bad := range []map[string]any{{"name": " ", "access": "full"}, {"name": "x", "access": "admin"}, {"name": "x", "access": "full", "expiresAt": 1000}} {
+		if code, _, _ := owner.do("POST", "/api/tokens", bad); code != 400 {
+			t.Fatalf("accepted %v: %d", bad, code)
+		}
+	}
+	fullID, full := create(owner, "full", nil)
+	_, read := create(owner, "read", time.Now().Add(time.Hour).UnixMilli())
+	var stored int
+	pool.QueryRow(ctx, `SELECT count(*) FROM api_tokens t WHERE t::text LIKE '%'||$1||'%'`, full.tok).Scan(&stored)
+	if stored != 0 {
+		t.Fatal("the token is stored in plain text")
+	}
+
+	// who may call what
+	if code, a, _ := full.do("GET", "/api/v1/account", nil); code != 200 || a["workspace"].(map[string]any)["id"] != ws || a["whatsapp"].(map[string]any)["connected"] != false {
+		t.Fatalf("account %d %v", code, a)
+	}
+	for name, tc := range map[string]struct {
+		c      client
+		method string
+		path   string
+		want   int
+	}{
+		"no token":                     {client{t: t, srv: srv}, "GET", "/api/v1/account", 401},
+		"unknown token":                {client{t: t, srv: srv, tok: "wsk_nope"}, "GET", "/api/v1/account", 401},
+		"sign-in session on v1":        {owner, "GET", "/api/v1/account", 401},
+		"API token on the web app API": {client{t: t, srv: srv, tok: full.tok, ws: ws}, "GET", "/api/campaigns", 401},
+		"token minting a token":        {full, "POST", "/api/v1/tokens", 404},
+		"read token reads":             {read, "GET", "/api/v1/lists", 200},
+		"read token writes":            {read, "POST", "/api/v1/lists", 403},
+		"dot segments":                 {full, "GET", "/api/v1/lists/..%2ftokens", 404},
+	} {
+		if code, out, _ := tc.c.do(tc.method, tc.path, map[string]any{"name": "x"}); code != tc.want {
+			t.Errorf("%s: %d want %d (%v)", name, code, tc.want, out)
+		}
+	}
+	// the workspace comes from the token, not from a header
+	if code, a, _ := (client{t: t, srv: srv, tok: full.tok, ws: otherWS}).do("GET", "/api/v1/account", nil); code != 200 || a["workspace"].(map[string]any)["id"] != ws {
+		t.Fatalf("workspace header %d %v", code, a)
+	}
+
+	// one message, exactly once per key
+	send := func(key string, body map[string]any) (int, map[string]any) {
+		j, _ := json.Marshal(body)
+		req, _ := http.NewRequest("POST", srv.URL+"/api/v1/messages", bytes.NewReader(j))
+		req.Header.Set("Idempotency-Key", key)
+		code, out, _ := full.send(req)
+		return code, out
+	}
+	hello := map[string]any{"phone": "9876543210", "defaultCountryCode": "91", "name": "Ravi", "body": "Hi {{name}}, due {{due}}", "attributes": map[string]string{"due": "500"}}
+	code, m := send("order-1", hello)
+	if code != 202 || m["status"] != "pending" || m["body"] != "Hi Ravi, due 500" || m["phone"] != "+919876543210" {
+		t.Fatalf("queue %d %v", code, m)
+	}
+	if code, again := send("order-1", hello); code != 200 || again["id"] != m["id"] {
+		t.Fatalf("repeat %d %v", code, again)
+	}
+	if code, _ := send("order-1", map[string]any{"phone": "+919876543210", "body": "other"}); code != 409 {
+		t.Fatalf("key reused: %d", code)
+	}
+	if code, _ := send("", map[string]any{"phone": "+919876543210"}); code != 400 {
+		t.Fatalf("empty message: %d", code)
+	}
+	if code, _ := send("", map[string]any{"phone": "12", "body": "x"}); code != 400 {
+		t.Fatalf("bad phone: %d", code)
+	}
+	if s, _ := st.Status(ctx, ws, time.UTC); s.Pending != 1 || s.State != "processing" {
+		t.Fatalf("status %+v", s)
+	}
+	step()
+	mid := itoa(int(m["id"].(float64)))
+	if _, m, _ = full.do("GET", "/api/v1/messages/"+mid, nil); m["status"] != "sent" || m["sentAt"] == nil {
+		t.Fatalf("after send %v", m)
+	}
+	if len(snd.texts) != 1 || snd.texts[0] != "919876543210@c.us|Hi Ravi, due 500" {
+		t.Fatalf("sent %v", snd.texts)
+	}
+	step()
+	if len(snd.texts) != 1 {
+		t.Fatal("sent twice")
+	}
+	if code, _, _ := full.do("POST", "/api/v1/messages/"+mid+"/cancel", nil); code != 409 {
+		t.Fatalf("cancel a sent message: %d", code)
+	}
+	_, m = send("", hello)
+	if code, out, _ := full.do("POST", "/api/v1/messages/"+itoa(int(m["id"].(float64)))+"/cancel", nil); code != 200 || out["status"] != "cancelled" {
+		t.Fatalf("cancel %d %v", code, out)
+	}
+	full.do("POST", "/api/v1/suppressions", map[string]any{"phone": "+919000000001", "reason": "stop"})
+	_, m = send("", map[string]any{"phone": "+919000000001", "body": "x"})
+	step()
+	if _, m, _ = full.do("GET", "/api/v1/messages/"+itoa(int(m["id"].(float64))), nil); m["status"] != "skipped" {
+		t.Fatalf("suppressed number %v", m)
+	}
+	pool.Exec(ctx, `INSERT INTO cloud_contacts(workspace_id,phone_e164,opted_out) VALUES($1,'+919000000002',true)`, ws)
+	if _, m = send("", map[string]any{"phone": "+919000000002", "body": "x"}); m["status"] != "skipped" {
+		t.Fatalf("opted-out contact %v", m)
+	}
+
+	// a whole campaign through the API, with a single message overtaking it
+	_, l, _ := full.do("POST", "/api/v1/lists", map[string]any{"name": "API list"})
+	full.do("POST", "/api/v1/lists/"+itoa(int(l["id"].(float64)))+"/contacts", map[string]any{"consentSource": "form",
+		"contacts": []map[string]any{{"phone": "+919000000003", "name": "Asha"}, {"phone": "+919000000004", "name": "Bina"}}})
+	_, tpl, _ := full.do("POST", "/api/v1/templates", map[string]any{"name": "T", "body": "Hello {{name}}"})
+	_, camp, _ := full.do("POST", "/api/v1/campaigns", map[string]any{"name": "C", "templateId": tpl["id"], "listId": l["id"]})
+	if camp["minDelayMs"] != 8000.0 || camp["maxDelayMs"] != 20000.0 {
+		t.Fatalf("default delays %v", camp)
+	}
+	cid := itoa(int(camp["id"].(float64)))
+	if code, camp, _ = full.do("POST", "/api/v1/campaigns/"+cid+"/start", nil); code != 200 || camp["status"] != "running" {
+		t.Fatalf("start %d %v", code, camp)
+	}
+	step()
+	if code, m = send("", map[string]any{"phone": "+919000000005", "templateId": tpl["id"], "name": "Chetan"}); code != 202 {
+		t.Fatalf("template message %d %v", code, m)
+	}
+	step()
+	step()
+	want := []string{"919000000003@c.us|Hello Asha", "919000000005@c.us|Hello Chetan", "919000000004@c.us|Hello Bina"}
+	if got := snd.texts[1:]; strings.Join(got, ";") != strings.Join(want, ";") {
+		t.Fatalf("order %v", got)
+	}
+	if _, camp, _ = full.do("GET", "/api/v1/campaigns/"+cid, nil); camp["status"] != "completed" {
+		t.Fatalf("campaign %v", camp)
+	}
+	if _, page, _ := owner.do("GET", "/api/messages?limit=2", nil); page["total"].(float64) != 5 || len(page["items"].([]any)) != 2 {
+		t.Fatalf("messages page %v", page)
+	}
+
+	// usage
+	_, u, _ := owner.do("GET", "/api/tokens/"+fullID+"/usage", nil)
+	days := u["days"].([]any)
+	today := days[len(days)-1].(map[string]any)
+	if len(days) != 30 || today["requests"].(float64) < 10 || today["errors"].(float64) < 4 || u["token"].(map[string]any)["messages"].(float64) != 5 {
+		t.Fatalf("usage %v", u)
+	}
+	routes, _ := json.Marshal(u["routes"])
+	if !strings.Contains(string(routes), `"POST /messages/{id}/cancel"`) || !strings.Contains(string(routes), `"unknown endpoint"`) {
+		t.Fatalf("routes %s", routes)
+	}
+
+	// members manage their own tokens; the owner manages all
+	m1 := client{t: t, srv: srv, tok: "member", ws: ws}
+	memberID, memberTok := create(m1, "full", nil)
+	if _, _, list := m1.do("GET", "/api/tokens", nil); len(list) != 1 {
+		t.Fatalf("a member sees %d tokens", len(list))
+	}
+	if _, _, list := owner.do("GET", "/api/tokens", nil); len(list) != 3 {
+		t.Fatalf("the owner sees %d tokens", len(list))
+	}
+	if code, _, _ := m1.do("POST", "/api/tokens/"+fullID+"/revoke", nil); code != 404 {
+		t.Fatalf("a member revoked the owner's token: %d", code)
+	}
+	if code, _, _ := (client{t: t, srv: srv, tok: "owner", ws: otherWS}).do("GET", "/api/tokens", nil); code != 403 {
+		t.Fatalf("other workspace: %d", code)
+	}
+
+	// a token dies with its creator's membership, on expiry, on a plan change and on revoke
+	pool.Exec(ctx, `DELETE FROM workspace_members WHERE user_id=$1`, member)
+	if code, _, _ := memberTok.do("GET", "/api/v1/account", nil); code != 401 {
+		t.Fatalf("token of a removed member: %d", code)
+	}
+	if code, out, _ := owner.do("POST", "/api/tokens/"+memberID+"/revoke", nil); code != 200 || out["status"] != "revoked" {
+		t.Fatalf("owner revokes %d %v", code, out)
+	}
+	pool.Exec(ctx, `UPDATE api_tokens SET expires_at=now()-interval '1 second' WHERE access='read'`)
+	if code, out, _ := read.do("GET", "/api/v1/lists", nil); code != 401 || !strings.Contains(out["error"].(string), "expired") {
+		t.Fatalf("expired %d %v", code, out)
+	}
+	pool.Exec(ctx, `UPDATE plans SET features='{}'`)
+	if code, _, _ := full.do("GET", "/api/v1/account", nil); code != 403 {
+		t.Fatalf("plan without the web app: %d", code)
+	}
+	pool.Exec(ctx, `UPDATE plans SET features='{"web_app": true}'`)
+	for range 2 { // the second time changes nothing
+		if code, out, _ := owner.do("POST", "/api/tokens/"+fullID+"/revoke", nil); code != 200 || out["status"] != "revoked" {
+			t.Fatalf("revoke %d %v", code, out)
+		}
+	}
+	if code, out, _ := full.do("GET", "/api/v1/account", nil); code != 401 || !strings.Contains(out["error"].(string), "revoked") {
+		t.Fatalf("revoked %d %v", code, out)
+	}
+	var audit int
+	pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action='api_token.revoke'`).Scan(&audit)
+	if audit != 2 {
+		t.Fatalf("audit rows %d", audit)
+	}
+}
