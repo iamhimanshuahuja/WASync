@@ -151,7 +151,9 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     const banned = c.p.banned === true;
     const { error } = await c.db.auth.admin.updateUserById(id, { ban_duration: banned ? "876000h" : "none" });
     if (error) throw bad(error.message);
-    await audit(c, banned ? "user.block" : "user.unblock", `user:${id}`);
+    // A blocked user's API tokens stop for good, with everything they still have waiting.
+    const revokedTokens = banned ? must(await c.db.rpc("revoke_api_tokens", { p_user: id })) : 0;
+    await audit(c, banned ? "user.block" : "user.unblock", `user:${id}`, banned ? { revokedTokens } : {});
     return { ok: true };
   },
 
@@ -262,6 +264,23 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     must(await c.db.from("workspaces").update({ name }).eq("id", id));
     await audit(c, "workspace.rename", `workspace:${id}`, { name });
     return { ok: true };
+  },
+
+  async api_usage(c) {
+    const rows = must(await c.db.rpc("api_usage_overview")) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      workspaceId: r.workspace_id, name: r.name, activeTokens: r.active_tokens, dailyLimit: r.daily_limit,
+      messages24h: r.messages_24h, usualPerDay: r.usual_per_day, sent24h: r.sent_24h, failed24h: r.failed_24h,
+      requestsToday: r.requests_today, errorsToday: r.errors_today, stops7d: r.stops_7d, lastUsedAt: r.last_used_at, alerts: r.alerts,
+    }));
+  },
+
+  // Emergency stop: revokes every token of the workspace and cancels what they have waiting.
+  async revoke_api_tokens(c) {
+    const id = str(c.p, "workspaceId");
+    const revoked = must(await c.db.rpc("revoke_api_tokens", { p_workspace: id }));
+    await audit(c, "workspace.api_revoke_all", `workspace:${id}`, { revoked });
+    return { revoked };
   },
 
   // Messages each API token of the workspace may queue in 24 hours.

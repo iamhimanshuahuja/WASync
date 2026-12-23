@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,6 +106,14 @@ func (d *Deps) v1(webApp http.Handler) http.Handler {
 			respond(w, 0, nil, err)
 			return
 		}
+		ip := clientIP(r)
+		if !t.AllowsIP(ip) {
+			if err := d.Store.RecordDenied(r.Context(), t.ID, ip); err != nil {
+				d.Log.Error("record refused address", "err", err)
+			}
+			writeErr(w, 403, "this API token can't be used from "+ip+"; its allowed addresses are set in the web app")
+			return
+		}
 		if wait := limits.take(t.ID, time.Now()); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			writeErr(w, 429, "too many requests: at most "+strconv.Itoa(tokenPerMinute)+" a minute per token")
@@ -127,10 +136,28 @@ func (d *Deps) v1(webApp http.Handler) http.Handler {
 		}
 		uctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
-		if err := d.Store.RecordAPIUse(uctx, t.ID, strings.Replace(route, " /api/v1", " ", 1), rec.code >= 400); err != nil {
+		if err := d.Store.RecordAPIUse(uctx, t.ID, strings.Replace(route, " /api/v1", " ", 1), ip, rec.code >= 400); err != nil {
 			d.Log.Error("record API use", "err", err)
 		}
 	})
+}
+
+// clientIP is the caller's address. The service sits behind a reverse proxy
+// on the same machine or private network; the last X-Forwarded-For entry is
+// the one that proxy added, earlier ones can be made up by the caller.
+func clientIP(r *http.Request) string {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return ""
+	}
+	ip := ap.Addr().Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() {
+		xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		if a, err := netip.ParseAddr(strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:])); err == nil {
+			ip = a.Unmap()
+		}
+	}
+	return ip.String()
 }
 
 type statusRecorder struct {
@@ -197,7 +224,7 @@ func (d *Deps) account(w http.ResponseWriter, r *http.Request) {
 		respond(w, 0, nil, err)
 		return
 	}
-	out := map[string]any{"token": map[string]any{"name": t.Name, "access": t.Access, "dailyLimit": limit, "last24h": used}, "sender": st}
+	out := map[string]any{"token": map[string]any{"name": t.Name, "access": t.Access, "dailyLimit": limit, "last24h": used}, "sender": st, "ip": clientIP(r)}
 	for _, x := range list {
 		if x.ID == t.WorkspaceID {
 			out["workspace"] = map[string]string{"id": x.ID, "name": x.Name}
@@ -268,20 +295,35 @@ func (d *Deps) listTokens(w http.ResponseWriter, r *http.Request) {
 
 func (d *Deps) createToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name      string `json:"name"`
-		Access    string `json:"access"`
-		ExpiresAt *int64 `json:"expiresAt"`
+		Name       string   `json:"name"`
+		Access     string   `json:"access"`
+		ExpiresAt  *int64   `json:"expiresAt"`
+		AllowedIPs []string `json:"allowedIps"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	t, secret, err := d.Store.CreateAPIToken(r.Context(), wsID(r), user(r).ID, in.Name, in.Access, in.ExpiresAt)
+	t, secret, err := d.Store.CreateAPIToken(r.Context(), wsID(r), user(r).ID, in.Name, in.Access, in.ExpiresAt, in.AllowedIPs)
 	respond(w, 201, map[string]any{"token": t, "secret": secret}, err)
 }
 
 func (d *Deps) revokeToken(w http.ResponseWriter, r *http.Request) {
 	if id, ok := pathID(w, r); ok {
 		t, err := d.Store.RevokeAPIToken(r.Context(), wsID(r), user(r).ID, id)
+		respond(w, 200, t, err)
+	}
+}
+
+func (d *Deps) setAllowedIPs(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		AllowedIPs []string `json:"allowedIps"`
+	}
+	if decode(w, r, &in) {
+		t, err := d.Store.SetAllowedIPs(r.Context(), wsID(r), user(r).ID, id, in.AllowedIPs)
 		respond(w, 200, t, err)
 	}
 }

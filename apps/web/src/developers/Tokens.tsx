@@ -101,14 +101,19 @@ export function Tokens({ secret, setSecret }: { secret: string; setSecret: (s: s
                       </div>
                       <div className="text-xs text-muted-foreground sm:text-right">
                         <div>{t.requests.toLocaleString()} {t.requests === 1 ? "request" : "requests"} · {t.messages.toLocaleString()} {t.messages === 1 ? "message" : "messages"}</div>
-                        <div>{t.status === "active" && `${t.last24h.toLocaleString()} of ${t.dailyLimit.toLocaleString()} messages in 24 hours · `}{t.lastUsedAt ? `Last used ${time(t.lastUsedAt)}` : "Never used"}</div>
+                        <div>{t.status === "active" && `${t.last24h.toLocaleString()} of ${t.dailyLimit.toLocaleString()} messages in 24 hours · `}{t.lastUsedAt ? `Last used ${time(t.lastUsedAt)}${t.lastIp ? ` from ${t.lastIp}` : ""}` : "Never used"}</div>
                       </div>
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? 0 : t.id)}><BarChart3 className="h-3.5 w-3.5" /> Usage</Button>
                         {t.canRevoke && <Button size="sm" variant="outline" className="text-destructive" onClick={() => revoke(t)}>Revoke</Button>}
                       </div>
                     </div>
-                    {openId === t.id && <Usage id={t.id} />}
+                    {t.deniedAt && t.status === "active" && (
+                      <p className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                        A request from {t.deniedIp} was refused on {time(t.deniedAt)}. If that wasn't your server, revoke this token and create a new one.
+                      </p>
+                    )}
+                    {openId === t.id && <><Usage id={t.id} /><AllowedIps t={t} onSaved={load} /></>}
                   </li>
                 ))}
               </ul>
@@ -150,6 +155,7 @@ function CreateToken({ onCancel, onCreated }: { onCancel: () => void; onCreated:
   const [name, setName] = useState("");
   const [access, setAccess] = useState<ApiToken["access"]>("full");
   const [days, setDays] = useState(0);
+  const [ips, setIps] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
@@ -157,7 +163,7 @@ function CreateToken({ onCancel, onCreated }: { onCancel: () => void; onCreated:
     setBusy(true);
     setError("");
     try {
-      const r = await backend.createApiToken!({ name, access, expiresAt: days ? Date.now() + days * DAY : undefined });
+      const r = await backend.createApiToken!({ name, access, expiresAt: days ? Date.now() + days * DAY : undefined, allowedIps: splitIps(ips) });
       onCreated(r.secret);
     } catch (err) {
       setError(message(err));
@@ -190,6 +196,11 @@ function CreateToken({ onCancel, onCreated }: { onCancel: () => void; onCreated:
               <option value={365}>In 1 year</option>
             </select>
           </div>
+          <div className="grid gap-1.5 sm:col-span-3">
+            <Label htmlFor="tk-ips">Allowed server addresses (recommended)</Label>
+            <Input id="tk-ips" placeholder="e.g. 203.0.113.7" value={ips} onChange={(e) => setIps(e.target.value)} />
+            <p className="text-xs text-muted-foreground">Your server's public IP address; separate several with commas. A stolen token then doesn't work anywhere else. Empty means it works from any computer.</p>
+          </div>
           {error && <p role="alert" className="text-sm text-destructive sm:col-span-3">{error}</p>}
           <div className="flex gap-2 sm:col-span-3">
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Create token</Button>
@@ -198,6 +209,39 @@ function CreateToken({ onCancel, onCreated }: { onCancel: () => void; onCreated:
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+const splitIps = (s: string) => s.split(/[\s,;]+/).filter(Boolean);
+
+function AllowedIps({ t, onSaved }: { t: ApiToken; onSaved: () => void }) {
+  const [ips, setIps] = useState(t.allowedIps.join(", "));
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  if (t.status !== "active") return null;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setError("");
+    try {
+      const n = await backend.setApiTokenIps!(t.id, splitIps(ips));
+      setIps(n.allowedIps.join(", "));
+      setMsg(n.allowedIps.length ? "Saved. Other addresses are refused." : "Saved. The token works from any address.");
+      onSaved();
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+  return (
+    <form className="mt-4 grid gap-1.5" onSubmit={submit}>
+      <Label htmlFor={`ips-${t.id}`}>Allowed server addresses</Label>
+      <div className="flex gap-2">
+        <Input id={`ips-${t.id}`} className="max-w-md" placeholder="Any address" value={ips} onChange={(e) => setIps(e.target.value)} />
+        <Button type="submit" variant="outline">Save</Button>
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
+        : <p className="text-xs text-muted-foreground" aria-live="polite">{msg || "IP addresses or ranges, separated by commas. Swagger's \"Try it out\" uses your own computer's address."}</p>}
+    </form>
   );
 }
 

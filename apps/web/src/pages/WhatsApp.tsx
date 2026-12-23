@@ -1,6 +1,6 @@
 // One-time WhatsApp setup: create the workspace's own session on the WAHA
 // server, show its QR code, and confirm once the phone is linked.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, MessageCircle, QrCode, RefreshCw, Smartphone, Unlink } from "lucide-react";
 import { backend } from "@/lib/api";
 import { navigate } from "@/lib/router";
@@ -8,6 +8,8 @@ import type { WhatsAppConnection, WhatsAppQR } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@wasync/ui/utils";
+
+const OptOuts = __WASYNC_TARGET__ === "cloud" ? lazy(() => import("@/cloud/OptOuts")) : null;
 
 const STEPS = ["Connect", "Scan the QR code", "Ready to send"];
 
@@ -135,6 +137,8 @@ export function WhatsAppPage() {
           </CardContent>
         </Card>
       )}
+
+      {OptOuts && c?.configured && c.status === "WORKING" && <Suspense fallback={null}><OptOuts /></Suspense>}
 
       {err && c?.configured && (
         <p className="flex items-center gap-2 text-sm text-destructive">

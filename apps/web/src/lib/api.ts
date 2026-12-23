@@ -3,7 +3,7 @@
 //   CloudBackend - the WASync cloud API (Supabase JWT), commercial tier
 // Pages only use the `Backend` interface, so features stay identical in both.
 import * as cloud from "./cloud";
-import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, ApiToken, ApiTokenUsage, ApiMessagePage, RecipientPage, WhatsAppConnection, WhatsAppQR } from "./types";
+import type { AppStatus, Campaign, ContactList, SettingsView, Template, WorkerStatus, LocalSettings, LicenseView, ImportContact, ImportResult, ParsedSheet, Attachment, TestMessageInput, ApiToken, ApiTokenUsage, ApiMessagePage, OptOuts, RecipientPage, WhatsAppConnection, WhatsAppQR } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
@@ -41,9 +41,14 @@ export interface Backend {
   // Web app only: API tokens for the public API (/api/v1)
   apiTokens?(): Promise<ApiToken[]>;
   /** The secret is returned only here. */
-  createApiToken?(t: { name: string; access: ApiToken["access"]; expiresAt?: number }): Promise<{ token: ApiToken; secret: string }>;
+  createApiToken?(t: { name: string; access: ApiToken["access"]; expiresAt?: number; allowedIps: string[] }): Promise<{ token: ApiToken; secret: string }>;
   revokeApiToken?(id: number): Promise<ApiToken>;
   apiTokenUsage?(id: number): Promise<ApiTokenUsage>;
+  setApiTokenIps?(id: number, allowedIps: string[]): Promise<ApiToken>;
+  // Web app only: numbers that must not be messaged, and STOP replies
+  optOuts?(): Promise<OptOuts>;
+  turnOnStopReplies?(): Promise<OptOuts>;
+  removeOptOut?(phone: string): Promise<void>;
   /** Messages sent one at a time through the API, newest first. */
   apiMessages?(limit?: number): Promise<ApiMessagePage>;
   // Local-only capabilities (undefined in cloud mode)
@@ -199,9 +204,13 @@ class CloudBackend implements Backend {
   whatsappQR = () => this.req<WhatsAppQR>("GET", "/api/whatsapp/qr");
   logoutWhatsApp = () => this.req<WhatsAppConnection>("POST", "/api/whatsapp/logout");
   apiTokens = () => this.req<ApiToken[]>("GET", "/api/tokens");
-  createApiToken = (t: { name: string; access: ApiToken["access"]; expiresAt?: number }) => this.req<{ token: ApiToken; secret: string }>("POST", "/api/tokens", t);
+  createApiToken = (t: { name: string; access: ApiToken["access"]; expiresAt?: number; allowedIps: string[] }) => this.req<{ token: ApiToken; secret: string }>("POST", "/api/tokens", t);
   revokeApiToken = (id: number) => this.req<ApiToken>("POST", `/api/tokens/${id}/revoke`);
   apiTokenUsage = (id: number) => this.req<ApiTokenUsage>("GET", `/api/tokens/${id}/usage`);
+  setApiTokenIps = (id: number, allowedIps: string[]) => this.req<ApiToken>("POST", `/api/tokens/${id}/allowed-ips`, { allowedIps });
+  optOuts = () => this.req<OptOuts>("GET", "/api/opt-outs");
+  turnOnStopReplies = () => this.req<OptOuts>("POST", "/api/opt-outs/automatic");
+  removeOptOut = async (phone: string) => void (await this.req("POST", "/api/opt-outs/remove", { phone }));
   apiMessages = (limit = 10) => this.req<ApiMessagePage>("GET", `/api/messages?limit=${limit}`);
 }
 

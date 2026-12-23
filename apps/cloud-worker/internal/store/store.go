@@ -230,7 +230,8 @@ func (s *Store) Suppress(ctx context.Context, ws, phone, reason string) error {
 		return message.ErrInvalidPhone
 	}
 	_, err := s.DB.Exec(ctx, `INSERT INTO cloud_suppressions(workspace_id,phone_e164,reason) VALUES($1,$2,$3)
-		ON CONFLICT (workspace_id,phone_e164) DO UPDATE SET reason=excluded.reason`, ws, phone, reason)
+		ON CONFLICT (workspace_id,phone_e164) DO UPDATE SET reason=excluded.reason
+		WHERE cloud_suppressions.reason<>$4`, ws, phone, reason, StopReason)
 	return err
 }
 

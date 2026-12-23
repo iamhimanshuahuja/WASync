@@ -73,3 +73,10 @@ export interface Workspace {
 }
 
 export interface AuditEntry { id: number; actor: string; action: string; target: string | null; details: unknown; createdAt: string }
+
+export type ApiAlert = "spike" | "near_limit" | "failing" | "opt_outs" | "wrong_address" | "errors";
+export interface ApiUse {
+  workspaceId: string; name: string; activeTokens: number; dailyLimit: number;
+  messages24h: number; usualPerDay: number; sent24h: number; failed24h: number;
+  requestsToday: number; errorsToday: number; stops7d: number; lastUsedAt: string | null; alerts: ApiAlert[];
+}

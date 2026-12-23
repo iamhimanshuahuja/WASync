@@ -125,6 +125,13 @@ export interface ApiToken {
   id: number; name: string; hint: string; access: "read" | "full"; status: "active" | "expired" | "revoked";
   createdBy: string; createdAt: number; expiresAt?: number; lastUsedAt?: number; revokedAt?: number;
   requests: number; messages: number; waiting: number; last24h: number; dailyLimit: number; canRevoke: boolean;
+  lastIp?: string; allowedIps: string[]; deniedAt?: number; deniedIp?: string;
+}
+export interface OptOuts {
+  /** Whether STOP replies are handled: off = can be turned on. */
+  automatic: "on" | "off" | "unavailable";
+  total: number;
+  items: { phone: string; reason: string; createdAt: number; removable: boolean }[];
 }
 export interface ApiTokenUsage {
   token: ApiToken;

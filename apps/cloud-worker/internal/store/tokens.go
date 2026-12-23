@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -37,12 +38,17 @@ type APIToken struct {
 	ExpiresAt  *int64 `json:"expiresAt,omitempty"`
 	LastUsedAt *int64 `json:"lastUsedAt,omitempty"`
 	RevokedAt  *int64 `json:"revokedAt,omitempty"`
-	Requests   int64  `json:"requests"` // all time
-	Messages   int64  `json:"messages"` // queued, campaigns included, all time
-	Waiting    int64  `json:"waiting"`  // of those, not sent yet
-	Last24h    int    `json:"last24h"`  // messages counted toward DailyLimit
-	DailyLimit int    `json:"dailyLimit"`
-	CanRevoke  bool   `json:"canRevoke"`
+	LastIP     string `json:"lastIp,omitempty"`
+	// AllowedIPs are addresses or ranges (CIDR); empty = usable from anywhere.
+	AllowedIPs []string `json:"allowedIps"`
+	DeniedAt   *int64   `json:"deniedAt,omitempty"` // last request from another address
+	DeniedIP   string   `json:"deniedIp,omitempty"`
+	Requests   int64    `json:"requests"` // all time
+	Messages   int64    `json:"messages"` // queued, campaigns included, all time
+	Waiting    int64    `json:"waiting"`  // of those, not sent yet
+	Last24h    int      `json:"last24h"`  // messages counted toward DailyLimit
+	DailyLimit int      `json:"dailyLimit"`
+	CanRevoke  bool     `json:"canRevoke"`
 }
 
 // TokenAuth is what a presented token may do.
@@ -53,6 +59,7 @@ type TokenAuth struct {
 	WorkspaceID string
 	UserID      string // the member who created it
 	WebApp      bool   // the workspace's plan includes the web app
+	AllowedIPs  []string
 }
 
 func hashToken(tok string) string {
@@ -72,7 +79,7 @@ const tokenCols = `t.id, t.name, t.hint, t.access,
 	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id),
 	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND m.status='pending'),
 	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND ` + countsToday + `),
-	workspace_api_daily_limit(t.workspace_id)`
+	workspace_api_daily_limit(t.workspace_id), COALESCE(t.last_ip,''), t.allowed_ips, t.denied_at, COALESCE(t.denied_ip,'')`
 
 // countsToday: messages m that count toward the token's daily limit.
 // Cancelled ones count, or queueing and cancelling would get around it.
@@ -81,9 +88,11 @@ const countsToday = `m.created_at > now() - interval '24 hours' AND m.status <> 
 func scanToken(r pgx.Row) (APIToken, error) {
 	var t APIToken
 	var created time.Time
-	var exp, used, rev *time.Time
-	err := r.Scan(&t.ID, &t.Name, &t.Hint, &t.Access, &t.Status, &t.CreatedBy, &created, &exp, &used, &rev, &t.Requests, &t.Messages, &t.Waiting, &t.Last24h, &t.DailyLimit)
+	var exp, used, rev, denied *time.Time
+	err := r.Scan(&t.ID, &t.Name, &t.Hint, &t.Access, &t.Status, &t.CreatedBy, &created, &exp, &used, &rev, &t.Requests, &t.Messages, &t.Waiting, &t.Last24h, &t.DailyLimit,
+		&t.LastIP, &t.AllowedIPs, &denied, &t.DeniedIP)
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.RevokedAt = ms(created), msp(exp), msp(used), msp(rev)
+	t.DeniedAt = msp(denied)
 	t.CanRevoke = t.RevokedAt == nil
 	return t, err
 }
@@ -108,13 +117,17 @@ func (s *Store) apiToken(ctx context.Context, ws, userID string, id int64) (APIT
 
 // CreateAPIToken returns the new token's details and, only here, the token.
 // expiresAt is unix ms, nil for no expiry.
-func (s *Store) CreateAPIToken(ctx context.Context, ws, userID, name, access string, expiresAt *int64) (APIToken, string, error) {
+func (s *Store) CreateAPIToken(ctx context.Context, ws, userID, name, access string, expiresAt *int64, allowedIPs []string) (APIToken, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 80 {
 		return APIToken{}, "", fmt.Errorf("%w: give the token a name (up to 80 characters)", ErrInvalid)
 	}
 	if access != "read" && access != "full" {
 		return APIToken{}, "", fmt.Errorf("%w: access must be read or full", ErrInvalid)
+	}
+	ips, err := cleanIPs(allowedIPs)
+	if err != nil {
+		return APIToken{}, "", err
 	}
 	var exp any
 	if expiresAt != nil {
@@ -148,8 +161,8 @@ func (s *Store) CreateAPIToken(ctx context.Context, ws, userID, name, access str
 		return APIToken{}, "", fmt.Errorf("%w: this workspace already has %d active tokens; revoke one first", ErrInvalid, maxActiveTokens)
 	}
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO api_tokens(workspace_id,name,token_hash,hint,access,created_by,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, ws, name, hashToken(tok), hint, access, userID, exp).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO api_tokens(workspace_id,name,token_hash,hint,access,created_by,expires_at,allowed_ips)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, ws, name, hashToken(tok), hint, access, userID, exp, ips).Scan(&id); err != nil {
 		return APIToken{}, "", err
 	}
 	if err := auditToken(ctx, tx, userID, "api_token.create", ws, id, name); err != nil {
@@ -203,22 +216,11 @@ func (s *Store) RevokeAPIToken(ctx context.Context, ws, userID string, id int64)
 		return t, err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL`, id)
-	if err != nil {
+	var revoked bool
+	if err := tx.QueryRow(ctx, `SELECT revoke_api_token($1)`, id).Scan(&revoked); err != nil {
 		return t, err
 	}
-	if tag.RowsAffected() > 0 {
-		for _, q := range []string{
-			`UPDATE cloud_campaigns SET status='cancelled', updated_at=now() WHERE api_token_id=$1 AND status IN ('running','paused')`,
-			`UPDATE cloud_campaigns SET scheduled_at=NULL, schedule_error='Not scheduled any more: the API token that scheduled it was revoked.',
-			  updated_at=now() WHERE api_token_id=$1 AND status='draft' AND scheduled_at IS NOT NULL`,
-			`UPDATE cloud_messages SET status='cancelled', last_error='the API token was revoked', updated_at=now()
-			  WHERE api_token_id=$1 AND status='pending'`,
-		} {
-			if _, err := tx.Exec(ctx, q, id); err != nil {
-				return t, err
-			}
-		}
+	if revoked {
 		if err := auditToken(ctx, tx, userID, "api_token.revoke", ws, id, t.Name); err != nil {
 			return t, err
 		}
@@ -238,9 +240,9 @@ func (s *Store) VerifyAPIToken(ctx context.Context, tok string) (TokenAuth, erro
 		t.revoked_at IS NOT NULL, COALESCE(t.expires_at <= now(), false),
 		EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=t.workspace_id AND m.user_id=t.created_by)
 		  AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id=t.created_by AND u.banned_until > now()),
-		workspace_web_access(t.workspace_id)
+		workspace_web_access(t.workspace_id), t.allowed_ips
 		FROM api_tokens t WHERE t.token_hash=$1`, hashToken(tok)).
-		Scan(&a.ID, &a.Name, &a.Access, &a.WorkspaceID, &a.UserID, &revoked, &expired, &member, &a.WebApp)
+		Scan(&a.ID, &a.Name, &a.Access, &a.WorkspaceID, &a.UserID, &revoked, &expired, &member, &a.WebApp, &a.AllowedIPs)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return a, ErrTokenInvalid
@@ -257,14 +259,14 @@ func (s *Store) VerifyAPIToken(ctx context.Context, tok string) (TokenAuth, erro
 }
 
 // RecordAPIUse counts one request of a token.
-func (s *Store) RecordAPIUse(ctx context.Context, id int64, route string, failed bool) error {
+func (s *Store) RecordAPIUse(ctx context.Context, id int64, route, ip string, failed bool) error {
 	e := 0
 	if failed {
 		e = 1
 	}
-	_, err := s.DB.Exec(ctx, `WITH u AS (UPDATE api_tokens SET last_used_at=now() WHERE id=$1)
+	_, err := s.DB.Exec(ctx, `WITH u AS (UPDATE api_tokens SET last_used_at=now(), last_ip=NULLIF($4,'') WHERE id=$1)
 		INSERT INTO api_token_usage(token_id,day,route,requests,errors) VALUES($1,(now() AT TIME ZONE 'utc')::date,$2,1,$3)
-		ON CONFLICT (token_id,day,route) DO UPDATE SET requests=api_token_usage.requests+1, errors=api_token_usage.errors+excluded.errors`, id, route, e)
+		ON CONFLICT (token_id,day,route) DO UPDATE SET requests=api_token_usage.requests+1, errors=api_token_usage.errors+excluded.errors`, id, route, e, ip)
 	return err
 }
 
@@ -323,4 +325,80 @@ func tokenAllowance(ctx context.Context, q interface {
 	err = q.QueryRow(ctx, `SELECT (SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND `+countsToday+`),
 		workspace_api_daily_limit(t.workspace_id) FROM api_tokens t WHERE t.id=$1`, id).Scan(&used, &limit)
 	return used, limit, err
+}
+
+// cleanIPs checks and normalizes a token's allowed addresses.
+func cleanIPs(in []string) ([]string, error) {
+	out := []string{}
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		if a, err := netip.ParseAddr(v); err == nil && a.Zone() == "" {
+			out = append(out, a.Unmap().String())
+		} else if p, err := netip.ParsePrefix(v); err == nil && p.Bits() > 0 {
+			out = append(out, p.Masked().String())
+		} else {
+			return nil, fmt.Errorf("%w: %q is not an IP address or range such as 203.0.113.7 or 203.0.113.0/24", ErrInvalid, v)
+		}
+	}
+	if len(out) > 20 {
+		return nil, fmt.Errorf("%w: at most 20 addresses per token", ErrInvalid)
+	}
+	return out, nil
+}
+
+// AllowsIP reports whether the token may be used from ip.
+func (a TokenAuth) AllowsIP(ip string) bool {
+	if len(a.AllowedIPs) == 0 {
+		return true
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, v := range a.AllowedIPs {
+		if one, err := netip.ParseAddr(v); err == nil && one == addr {
+			return true
+		}
+		if p, err := netip.ParsePrefix(v); err == nil && p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// SetAllowedIPs replaces the addresses a token may be used from.
+func (s *Store) SetAllowedIPs(ctx context.Context, ws, userID string, id int64, in []string) (APIToken, error) {
+	ips, err := cleanIPs(in)
+	if err != nil {
+		return APIToken{}, err
+	}
+	t, err := s.apiToken(ctx, ws, userID, id)
+	if err != nil {
+		return t, err
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return t, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET allowed_ips=$2, denied_at=NULL, denied_ip=NULL WHERE id=$1`, id, ips); err != nil {
+		return t, err
+	}
+	if err := auditToken(ctx, tx, userID, "api_token.allowed_ips", ws, id, t.Name); err != nil {
+		return t, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return t, err
+	}
+	return s.apiToken(ctx, ws, userID, id)
+}
+
+// RecordDenied remembers a request refused because of its address: a sign
+// that the token has leaked.
+func (s *Store) RecordDenied(ctx context.Context, id int64, ip string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE api_tokens SET denied_at=now(), denied_ip=$2 WHERE id=$1`, id, ip)
+	return err
 }

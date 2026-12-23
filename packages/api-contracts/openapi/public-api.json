@@ -508,7 +508,7 @@
         ],
         "operationId": "suppress",
         "summary": "Never message a number",
-        "description": "Adds a number to the do-not-message list. Nothing is sent to it any more, from campaigns or the API.\n\nNeeds a token with **full** access.",
+        "description": "Adds a number to the do-not-message list. Nothing is sent to it any more, from campaigns or the API. People who reply STOP are added by themselves when automatic STOP is on (WhatsApp page).\n\nNeeds a token with **full** access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1211,7 +1211,7 @@
         }
       },
       "Forbidden": {
-        "description": "The token is read-only, or the plan doesn't include the API",
+        "description": "The token is read-only, may not be used from your address, or the plan doesn't include the API",
         "content": {
           "application/json": {
             "schema": {
@@ -1286,7 +1286,8 @@
         "required": [
           "token",
           "sender",
-          "whatsapp"
+          "whatsapp",
+          "ip"
         ],
         "properties": {
           "token": {
@@ -1410,6 +1411,10 @@
                 "description": "Last change (Unix time in milliseconds)"
               }
             }
+          },
+          "ip": {
+            "type": "string",
+            "description": "The address your request came from, as an allowed address of the token would have to list it"
           }
         }
       },

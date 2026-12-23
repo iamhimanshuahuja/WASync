@@ -9,6 +9,7 @@ services:
     environment:
       WASYNC_ADDR: ":8080"
       WASYNC_WEB_DIR: /web
+      WASYNC_PUBLIC_URL: https://${WASYNC_DOMAIN}
   caddy:
     image: caddy:2
     restart: unless-stopped

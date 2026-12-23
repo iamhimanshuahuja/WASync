@@ -80,7 +80,7 @@ export function UsersPage() {
                         {u.superadmin ? "Remove admin" : "Make admin"}
                       </Button>
                       <Button size="sm" variant="ghost" className={u.banned ? "" : "text-destructive"}
-                        onClick={() => (u.banned || confirm(`Block ${u.email}? They will not be able to sign in.`)) && run(() => call("set_banned", { userId: u.id, banned: !u.banned }), u.banned ? "Unblocked." : "Blocked.")}>
+                        onClick={() => (u.banned || confirm(`Block ${u.email}? They will not be able to sign in, and their API tokens are revoked for good.`)) && run(() => call("set_banned", { userId: u.id, banned: !u.banned }), u.banned ? "Unblocked." : "Blocked.")}>
                         {u.banned ? "Unblock" : "Block"}
                       </Button>
                     </div>

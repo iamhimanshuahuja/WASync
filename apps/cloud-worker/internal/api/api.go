@@ -48,7 +48,9 @@ type Deps struct {
 	MediaSecret    []byte
 	AllowedOrigins []string
 	// WebDir, if set, serves the built web app (apps/web dist) on the same origin.
-	WebDir      string
+	WebDir string
+	// PublicURL is this service as WAHA reaches it, for incoming messages.
+	PublicURL   string
 	SupabaseURL string // allowed in the web app's CSP connect-src
 	Location    *time.Location
 	Version     string
@@ -76,6 +78,7 @@ func Routes(d *Deps) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/attachments/{id}", d.getAttachment) // media token, no bearer
+	mux.HandleFunc("POST /api/hooks/waha/{ws}", d.incoming)      // signed by WAHA, no bearer
 	mux.Handle("GET /api/me", d.signedIn(http.HandlerFunc(d.me)))
 
 	ws := http.NewServeMux()
@@ -177,6 +180,10 @@ func Routes(d *Deps) http.Handler {
 	ws.HandleFunc("POST /api/tokens", d.createToken)
 	ws.HandleFunc("POST /api/tokens/{id}/revoke", d.revokeToken)
 	ws.HandleFunc("GET /api/tokens/{id}/usage", d.tokenUsage)
+	ws.HandleFunc("POST /api/tokens/{id}/allowed-ips", d.setAllowedIPs)
+	ws.HandleFunc("GET /api/opt-outs", d.optOuts)
+	ws.HandleFunc("POST /api/opt-outs/automatic", d.optOutsOn)
+	ws.HandleFunc("POST /api/opt-outs/remove", d.removeOptOut)
 	mux.Handle("/api/v1/", d.v1(ws))
 	mux.Handle("/api/", d.signedIn(d.inWorkspace(ws)))
 
@@ -506,6 +513,7 @@ func (d *Deps) whatsapp(step func(context.Context, *waha.Client) (waha.Connectio
 			respond(w, 0, nil, err)
 			return
 		}
+		c.Webhook = d.hook(wsID(r))
 		st, err := step(r.Context(), c)
 		if err != nil {
 			st.Error = err.Error()

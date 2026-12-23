@@ -91,9 +91,12 @@ served routes differ. The web app shows it with Swagger UI under **API**
   campaigns it starts or schedules included, then `429`. Operators change it per
   workspace in `/admin` (`workspaces.api_daily_limit`; 0 = no sending).
 - **Revoking** also cancels the token's waiting messages, cancels campaigns it
-  started and unschedules drafts it scheduled. Blocking a user in `/admin` stops
-  their tokens; what they already queued still goes out unless revoked or the
-  license is suspended.
+  started and unschedules drafts it scheduled. Blocking a user in `/admin`
+  revokes their tokens; unblocking doesn't bring them back.
+- **Allowed addresses:** a token can be limited to IP addresses or ranges.
+  Requests from elsewhere get `403`, and the token shows the refused address.
+  The caller's address is the last `X-Forwarded-For` entry, trusted only from a
+  proxy on the same machine or private network.
 - **Campaign pace:** the cloud API refuses `minDelayMs` below 3000, in the web app too.
 - **Single messages:** `POST /api/v1/messages` queues a `cloud_messages` row
   without a campaign. The same worker sends it under the same status contract,
@@ -113,4 +116,28 @@ For the web app (sign-in session + workspace header):
 | `GET /api/tokens/{id}/usage` | Last 30 days (UTC) by day and by endpoint |
 | `GET /api/messages` | Single messages, newest first |
 
-Creating and revoking a token is written to `audit_log`.
+| `POST /api/tokens/{id}/allowed-ips` `{allowedIps}` | Replaces the list; empty = anywhere |
+
+Creating and revoking a token, and changing its addresses, is written to `audit_log`.
+
+Operators: `/admin/api` (`api_usage` action, `api_usage_overview()` in SQL)
+shows API use per customer. It flags a spike (100 or more messages in 24 hours
+and over 3 times the usual day), a token near its daily limit, over 20% failed,
+many STOP replies, requests from an address that isn't allowed, and mostly
+failing requests. `revoke_api_tokens` stops all tokens of a workspace.
+
+## STOP replies
+
+With `WASYNC_PUBLIC_URL` set, WASync adds a webhook to the workspace's WAHA
+session: `POST /api/hooks/waha/{workspace}` for incoming messages, signed with a
+key derived per workspace (`X-Webhook-Hmac`, SHA-512). A message that is only a
+stop word (STOP, UNSUBSCRIBE, बंद करो, ...) from a number this workspace has
+messaged adds it to `cloud_suppressions`; START removes it. Other text is
+neither stored nor logged. If WhatsApp hides the sender's number and WAHA can't
+look it up, the reply can't be applied and a warning is logged.
+
+New sessions get the webhook when they are created by the web app. For an
+existing one, `POST /api/opt-outs/automatic` adds it while nothing is being
+sent; WAHA restarts the session for that. `GET /api/opt-outs` lists blocked
+numbers; `POST /api/opt-outs/remove` allows one again unless the person replied
+STOP. The desktop app keeps its own list and doesn't see these replies.

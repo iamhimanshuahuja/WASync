@@ -3,12 +3,17 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -399,6 +404,35 @@ func TestAPITokens(t *testing.T) {
 	if code, _, _ := owner.do("POST", "/api/campaigns", map[string]any{"name": "Fast", "templateId": tpl["id"], "listId": l["id"], "minDelayMs": 0, "maxDelayMs": 0}); code != 400 {
 		t.Fatalf("campaign without delays: %d", code)
 	}
+	// allowed addresses
+	if code, _, _ := owner.do("POST", "/api/tokens", map[string]any{"name": "x", "access": "read", "allowedIps": []string{"my server"}}); code != 400 {
+		t.Fatalf("bad address: %d", code)
+	}
+	ipID, ipTok := create(owner, "full", nil)
+	from := func(xff string) int {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/v1/account", nil)
+		req.Header.Set("X-Forwarded-For", xff)
+		code, _, _ := ipTok.send(req)
+		return code
+	}
+	if code, tk, _ := owner.do("POST", "/api/tokens/"+ipID+"/allowed-ips", map[string]any{"allowedIps": []string{"203.0.113.7", "198.51.100.9/24"}}); code != 200 || len(tk["allowedIps"].([]any)) != 2 {
+		t.Fatalf("allowed addresses %d %v", code, tk)
+	}
+	for xff, want := range map[string]int{"203.0.113.7": 200, "198.51.100.200": 200, "203.0.113.8": 403,
+		"203.0.113.7, 192.0.2.1": 403 /* the first entry is the caller's own claim */} {
+		if code := from(xff); code != want {
+			t.Fatalf("from %s: %d want %d", xff, code, want)
+		}
+	}
+	if u, _ := st.APITokenUsage(ctx, ws, uid, atoi(ipID)); u.Token.DeniedAt == nil || u.Token.LastIP == "" {
+		t.Fatalf("refused address not recorded: %+v", u.Token)
+	}
+
+	// the operator's overview flags the refused address
+	var alerts []string
+	if err := pool.QueryRow(ctx, `SELECT alerts FROM api_usage_overview() WHERE workspace_id=$1`, ws).Scan(&alerts); err != nil || !slices.Contains(alerts, "wrong_address") || slices.Contains(alerts, "spike") {
+		t.Fatalf("overview %v %v", alerts, err)
+	}
 	// blocking the user in /admin
 	_, blocked := create(owner, "full", nil)
 	pool.Exec(ctx, `UPDATE auth.users SET banned_until=now()+interval '1 day' WHERE id=$1`, uid)
@@ -409,5 +443,106 @@ func TestAPITokens(t *testing.T) {
 	pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action='api_token.revoke'`).Scan(&audit)
 	if audit != 3 {
 		t.Fatalf("audit rows %d", audit)
+	}
+}
+
+func atoi(s string) int64 {
+	n, _ := strconv.ParseInt(s, 10, 64)
+	return n
+}
+
+func TestStopReplies(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	uid, ws := testdb.Seed(t, pool, 50)
+	var config any
+	wahaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/lids/777"):
+			io.WriteString(w, `{"lid":"777@lid","pn":"919000000001@c.us"}`)
+		case strings.Contains(r.URL.Path, "/lids/"):
+			io.WriteString(w, `{"lid":"x","pn":null}`)
+		case r.Method == "PUT":
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			config = b["config"]
+			io.WriteString(w, `{}`)
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"name": "s", "status": "WORKING", "config": config})
+		}
+	}))
+	defer wahaSrv.Close()
+	pool.Exec(ctx, `INSERT INTO workspace_waha(workspace_id,base_url,session) VALUES($1,$2,'default')`, ws, wahaSrv.URL)
+	for _, p := range []string{"919000000001", "919000000002"} {
+		pool.Exec(ctx, `INSERT INTO cloud_messages(workspace_id,phone_e164,chat_id,status,idempotency_key) VALUES($1,'+'||$2::text,$2::text||'@c.us','sent',$2::text)`, ws, p)
+	}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	deps := &Deps{Store: &store.Store{DB: pool}, Auth: tokens{"owner": uid}, MediaSecret: bytes.Repeat([]byte{7}, 32), PublicURL: "https://app.example.com/", Log: quiet}
+	srv := httptest.NewServer(Routes(deps))
+	defer srv.Close()
+	owner := client{t: t, srv: srv, tok: "owner", ws: ws}
+
+	// turning it on keeps other settings and waits for a send in progress
+	config = map[string]any{"proxy": nil, "debug": true, "webhooks": []any{map[string]any{"url": "https://other.example"}}}
+	if _, o, _ := owner.do("GET", "/api/opt-outs", nil); o["automatic"] != "off" {
+		t.Fatalf("before %v", o)
+	}
+	pool.Exec(ctx, `INSERT INTO cloud_workspace_state(workspace_id,lease_owner,lease_until) VALUES($1,'w',now()+interval '1 minute')`, ws)
+	if code, _, _ := owner.do("POST", "/api/opt-outs/automatic", nil); code != 409 {
+		t.Fatalf("while sending: %d", code)
+	}
+	pool.Exec(ctx, `UPDATE cloud_workspace_state SET lease_until=NULL`)
+	if code, o, _ := owner.do("POST", "/api/opt-outs/automatic", nil); code != 200 || o["automatic"] != "on" {
+		t.Fatalf("turn on %d %v", code, o)
+	}
+	hooks := config.(map[string]any)["webhooks"].([]any)
+	if len(hooks) != 2 || config.(map[string]any)["debug"] != true || hooks[1].(map[string]any)["url"] != "https://app.example.com/api/hooks/waha/"+ws {
+		t.Fatalf("config %v", config)
+	}
+
+	reply := func(key, from, text string) int {
+		b, _ := json.Marshal(map[string]any{"event": "message", "payload": map[string]any{"from": from, "fromMe": false, "body": text}})
+		m := hmac.New(sha512.New, []byte(key))
+		m.Write(b)
+		req, _ := http.NewRequest("POST", srv.URL+"/api/hooks/waha/"+ws, bytes.NewReader(b))
+		req.Header.Set("X-Webhook-Hmac", hex.EncodeToString(m.Sum(nil)))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	blocked := func() int {
+		var n int
+		pool.QueryRow(ctx, `SELECT count(*) FROM cloud_suppressions WHERE workspace_id=$1`, ws).Scan(&n)
+		return n
+	}
+	key := deps.hook(ws).Key
+	if code := reply("wrong", "919000000002@c.us", "STOP"); code != 401 || blocked() != 0 {
+		t.Fatalf("unsigned: %d", code)
+	}
+	for _, x := range [][2]string{{"919000000002@c.us", "stop by at 5"}, {"919999999999@c.us", "STOP"}, {"888@lid", "STOP"}, {"123@g.us", "STOP"}} {
+		if code := reply(key, x[0], x[1]); code != 200 || blocked() != 0 {
+			t.Fatalf("%v: %d, %d blocked", x, code, blocked())
+		}
+	}
+	reply(key, "919000000002@c.us", "Stop.")
+	reply(key, "777@lid", "STOP")
+	if blocked() != 2 {
+		t.Fatalf("blocked %d", blocked())
+	}
+	// the customer can't undo a STOP, not even by blocking the number first
+	owner.do("POST", "/api/suppressions", map[string]any{"phone": "+919000000002", "reason": "mine"})
+	if code, _, _ := owner.do("POST", "/api/opt-outs/remove", map[string]any{"phone": "+919000000002"}); code != 404 || blocked() != 2 {
+		t.Fatalf("removed a STOP: %d", code)
+	}
+	reply(key, "919000000002@c.us", "START")
+	if blocked() != 1 {
+		t.Fatal("START")
+	}
+	owner.do("POST", "/api/suppressions", map[string]any{"phone": "+919000000003", "reason": "asked by phone"})
+	if code, _, _ := owner.do("POST", "/api/opt-outs/remove", map[string]any{"phone": "+919000000003"}); code != 200 {
+		t.Fatalf("remove own: %d", code)
 	}
 }
