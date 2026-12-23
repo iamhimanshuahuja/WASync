@@ -9,6 +9,7 @@
 //	WASYNC_ADDR             listen address, default :8080
 //	WASYNC_ALLOWED_ORIGINS  comma-separated web app origins allowed to call the API (CORS)
 //	WASYNC_WEB_DIR          optional: serve the built web app (apps/web/dist) from the same origin
+//	WASYNC_PUBLIC_URL       this service as WAHA reaches it, e.g. https://app.example.com; needed for STOP replies
 //	WASYNC_WORKERS          parallel sending loops, default 4 (one workspace each)
 //	WASYNC_TIMEZONE         time zone for "sent today", default UTC (e.g. Asia/Kolkata)
 //	WASYNC_ROLE             all (default) | api | worker
@@ -110,6 +111,7 @@ func run(log *slog.Logger) error {
 			MediaSecret:    secret,
 			AllowedOrigins: strings.Split(env("WASYNC_ALLOWED_ORIGINS", ""), ","),
 			WebDir:         env("WASYNC_WEB_DIR", ""),
+			PublicURL:      env("WASYNC_PUBLIC_URL", ""),
 			SupabaseURL:    supaURL,
 			Location:       loc,
 			Version:        version,

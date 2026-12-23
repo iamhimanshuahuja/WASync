@@ -62,6 +62,8 @@ export interface Device {
 
 export interface Workspace {
   id: string; name: string; ownerId: string; ownerEmail: string | null; createdAt: string;
+  /** Messages per API token in 24 hours; null = the default of 1,000. */
+  apiDailyLimit: number | null;
   members: { userId: string; email: string | null; role: string }[];
   licenses: License[];
   devices: Device[];
@@ -71,3 +73,10 @@ export interface Workspace {
 }
 
 export interface AuditEntry { id: number; actor: string; action: string; target: string | null; details: unknown; createdAt: string }
+
+export type ApiAlert = "spike" | "near_limit" | "failing" | "opt_outs" | "wrong_address" | "errors";
+export interface ApiUse {
+  workspaceId: string; name: string; activeTokens: number; dailyLimit: number;
+  messages24h: number; usualPerDay: number; sent24h: number; failed24h: number;
+  requestsToday: number; errorsToday: number; stops7d: number; lastUsedAt: string | null; alerts: ApiAlert[];
+}

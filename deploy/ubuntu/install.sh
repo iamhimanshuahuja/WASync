@@ -29,6 +29,11 @@ if grep -qE '^(DATABASE_URL=.*<|SUPABASE_URL=.*<|SUPABASE_ANON_KEY=$)' /etc/wasy
   echo "Fill in /etc/wasync/wasync.env first."; exit 1
 fi
 
+# WAHA reports STOP replies to this address.
+if [ -n "$DOMAIN" ] && ! grep -q '^WASYNC_PUBLIC_URL=' /etc/wasync/wasync.env; then
+  printf '\nWASYNC_PUBLIC_URL=https://%s\n' "$DOMAIN" >> /etc/wasync/wasync.env
+fi
+
 systemctl daemon-reload
 systemctl enable wasync-cloud >/dev/null
 systemctl restart wasync-cloud

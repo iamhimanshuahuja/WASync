@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play, MessageCircle, ShieldCheck, Loader2 } from "lucide-react";
+import { LayoutDashboard, Megaphone, ListOrdered, Settings, Info, Pause, Play, MessageCircle, ShieldCheck, Loader2, KeyRound } from "lucide-react";
 import { backend, ApiError } from "@/lib/api";
 import { navigate, usePath } from "@/lib/router";
 import { needsActivation, type LicenseView, type WorkerStatus } from "@/lib/types";
@@ -23,6 +23,7 @@ const nav = [
   { path: "/campaigns", label: "Campaigns", icon: Megaphone },
   { path: "/queue", label: "Queue", icon: ListOrdered },
   { path: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { path: "/developers", label: "API", icon: KeyRound, cloudOnly: true },
   { path: "/settings", label: "Server settings", icon: Settings, localOnly: true },
   { path: "/about", label: "About", icon: Info },
 ];
@@ -30,6 +31,8 @@ const nav = [
 // The admin area exists only in the web app, for superadmins. Lazy, so the
 // desktop build (where this branch is dead code) never includes it.
 const AdminApp = __WASYNC_TARGET__ === "cloud" ? lazy(() => import("@/admin/AdminApp")) : null;
+// API tokens and docs: web app only, lazy because Swagger UI is large.
+const DevelopersPage = __WASYNC_TARGET__ === "cloud" ? lazy(() => import("@/developers/Developers")) : null;
 
 type WorkspaceContext = CloudContext & { workspace: NonNullable<CloudContext["workspace"]> };
 
@@ -90,6 +93,9 @@ function Main({ cloud }: { cloud?: WorkspaceContext }) {
     path === "/settings" ? <SettingsPage /> :
     path === "/about" ? <AboutPage /> :
     path === "/whatsapp" ? <WhatsAppPage /> :
+    DevelopersPage && (path === "/developers" || path.startsWith("/developers/")) ? (
+      <Suspense fallback={<Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />}><DevelopersPage /></Suspense>
+    ) :
     path === "/exit" ? <ExitPage /> :
     <DashboardPage worker={worker} />;
 
@@ -102,7 +108,7 @@ function Main({ cloud }: { cloud?: WorkspaceContext }) {
           <Badge className="ml-auto">{backend.target}</Badge>
         </div>
         <nav className="flex flex-col gap-1">
-          {nav.filter((n) => !n.localOnly || backend.target === "local").map((n) => (
+          {nav.filter((n) => (!n.localOnly || backend.target === "local") && (!n.cloudOnly || backend.target === "cloud")).map((n) => (
             <a
               key={n.path}
               href={n.path}
@@ -121,7 +127,7 @@ function Main({ cloud }: { cloud?: WorkspaceContext }) {
         </nav>
         {cloud && <WorkspaceMenu ctx={cloud} />}
       </aside>
-      <main className="flex-1">
+      <main className="min-w-0 flex-1">
         <header className="flex flex-wrap items-center gap-3 border-b border-border bg-card px-6 py-3">
           {worker && <Badge tone={stateTone(worker.state)}>{stateLabel[worker.state]}</Badge>}
           {worker?.detail && <span className="text-sm text-muted-foreground">{worker.detail}</span>}

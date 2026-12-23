@@ -7,6 +7,8 @@
 //
 // Images are shown with <img src>, which cannot send headers, so attachment
 // URLs carry a short-lived HMAC "media token" bound to the workspace instead.
+//
+// /api/v1 is the public API for customers' own systems; see v1.go.
 package api
 
 import (
@@ -46,7 +48,9 @@ type Deps struct {
 	MediaSecret    []byte
 	AllowedOrigins []string
 	// WebDir, if set, serves the built web app (apps/web dist) on the same origin.
-	WebDir      string
+	WebDir string
+	// PublicURL is this service as WAHA reaches it, for incoming messages.
+	PublicURL   string
 	SupabaseURL string // allowed in the web app's CSP connect-src
 	Location    *time.Location
 	Version     string
@@ -59,6 +63,7 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	wsKey
+	tokenKey
 )
 
 func user(r *http.Request) auth.User { return r.Context().Value(userKey).(auth.User) }
@@ -73,6 +78,7 @@ func Routes(d *Deps) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/attachments/{id}", d.getAttachment) // media token, no bearer
+	mux.HandleFunc("POST /api/hooks/waha/{ws}", d.incoming)      // signed by WAHA, no bearer
 	mux.Handle("GET /api/me", d.signedIn(http.HandlerFunc(d.me)))
 
 	ws := http.NewServeMux()
@@ -169,6 +175,16 @@ func Routes(d *Deps) http.Handler {
 	})
 	ws.HandleFunc("POST /api/queue/pause", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, true) })
 	ws.HandleFunc("POST /api/queue/resume", func(w http.ResponseWriter, r *http.Request) { d.setPaused(w, r, false) })
+	ws.HandleFunc("GET /api/messages", d.listMessages)
+	ws.HandleFunc("GET /api/tokens", d.listTokens)
+	ws.HandleFunc("POST /api/tokens", d.createToken)
+	ws.HandleFunc("POST /api/tokens/{id}/revoke", d.revokeToken)
+	ws.HandleFunc("GET /api/tokens/{id}/usage", d.tokenUsage)
+	ws.HandleFunc("POST /api/tokens/{id}/allowed-ips", d.setAllowedIPs)
+	ws.HandleFunc("GET /api/opt-outs", d.optOuts)
+	ws.HandleFunc("POST /api/opt-outs/automatic", d.optOutsOn)
+	ws.HandleFunc("POST /api/opt-outs/remove", d.removeOptOut)
+	mux.Handle("/api/v1/", d.v1(ws))
 	mux.Handle("/api/", d.signedIn(d.inWorkspace(ws)))
 
 	if d.WebDir != "" {
@@ -181,14 +197,19 @@ func wsID(r *http.Request) string { return ws(r) }
 
 // ---- middleware ----
 
+func bearer(r *http.Request) (string, bool) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return strings.TrimSpace(token), ok
+}
+
 func (d *Deps) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		token, ok := bearer(r)
 		if !ok {
 			writeErr(w, 401, "sign in to continue")
 			return
 		}
-		u, err := d.Auth.Verify(r.Context(), strings.TrimSpace(token))
+		u, err := d.Auth.Verify(r.Context(), token)
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeErr(w, 401, "your session has ended; sign in again")
 			return
@@ -240,7 +261,7 @@ func (d *Deps) cors(next http.Handler) http.Handler {
 			h.Add("Vary", "Origin")
 			if r.Method == http.MethodOptions {
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-WASync-Workspace")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-WASync-Workspace")
 				h.Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -340,10 +361,16 @@ func (d *Deps) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Deps) createCampaign(w http.ResponseWriter, r *http.Request) {
-	var c store.Campaign
+	// Left out, the delays are the same safe defaults as in the database.
+	c := store.Campaign{MinDelayMs: 8000, MaxDelayMs: 20000}
 	if !decode(w, r, &c) {
 		return
 	}
+	if c.MinDelayMs < store.MinCampaignDelayMs {
+		writeErr(w, 400, fmt.Sprintf("minDelayMs must be at least %d: sending faster can get your WhatsApp number banned", store.MinCampaignDelayMs))
+		return
+	}
+	c.APITokenID = tokenID(r)
 	id, err := d.Store.CreateCampaign(r.Context(), wsID(r), user(r).ID, c)
 	if err != nil {
 		respond(w, 0, nil, err)
@@ -362,7 +389,7 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("action") {
 	case "start":
-		err = d.Store.Start(ctx, w0, id)
+		err = d.Store.Start(ctx, w0, id, tokenID(r))
 	case "pause":
 		err = d.Store.Pause(ctx, w0, id)
 	case "resume":
@@ -376,7 +403,7 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &in) {
 			return
 		}
-		err = d.Store.Schedule(ctx, w0, id, in.ScheduledAt)
+		err = d.Store.Schedule(ctx, w0, id, in.ScheduledAt, tokenID(r))
 	default:
 		writeErr(w, 404, "unknown action")
 		return
@@ -486,6 +513,7 @@ func (d *Deps) whatsapp(step func(context.Context, *waha.Client) (waha.Connectio
 			respond(w, 0, nil, err)
 			return
 		}
+		c.Webhook = d.hook(wsID(r))
 		st, err := step(r.Context(), c)
 		if err != nil {
 			st.Error = err.Error()
@@ -528,7 +556,11 @@ func respond(w http.ResponseWriter, code int, v any, err error) {
 		writeJSON(w, code, v)
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, 404, err.Error())
-	case errors.Is(err, store.ErrInvalidState):
+	case errors.Is(err, store.ErrTokenRevoked):
+		writeErr(w, 401, err.Error())
+	case errors.Is(err, store.ErrDailyLimit):
+		writeErr(w, 429, err.Error())
+	case errors.Is(err, store.ErrInvalidState), errors.Is(err, store.ErrKeyReused), errors.Is(err, store.ErrMessageNotPending):
 		writeErr(w, 409, err.Error())
 	case errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrEmptyAudience), errors.Is(err, store.ErrUnsupportedImage),
 		errors.Is(err, message.ErrInvalidPhone):

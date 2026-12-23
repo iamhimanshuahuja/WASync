@@ -119,3 +119,24 @@ export interface RecipientPage { total: number; items: Recipient[] }
 export type WhatsAppStatus = "MISSING" | "STOPPED" | "STARTING" | "SCAN_QR_CODE" | "WORKING" | "FAILED" | "PASSKEY_REQUIRED" | "PASSKEY_CONFIRMATION_REQUIRED";
 export interface WhatsAppConnection { configured: boolean; session: string; status: WhatsAppStatus; phone?: string; name?: string; error?: string }
 export interface WhatsAppQR { mimetype: string; data: string }
+
+// Public API (web app only): see packages/api-contracts/openapi/cloud-api.md.
+export interface ApiToken {
+  id: number; name: string; hint: string; access: "read" | "full"; status: "active" | "expired" | "revoked";
+  createdBy: string; createdAt: number; expiresAt?: number; lastUsedAt?: number; revokedAt?: number;
+  requests: number; messages: number; waiting: number; last24h: number; dailyLimit: number; canRevoke: boolean;
+  lastIp?: string; allowedIps: string[]; deniedAt?: number; deniedIp?: string;
+}
+export interface OptOuts {
+  /** Whether STOP replies are handled: off = can be turned on. */
+  automatic: "on" | "off" | "unavailable";
+  total: number;
+  items: { phone: string; reason: string; createdAt: number; removable: boolean }[];
+}
+export interface ApiTokenUsage {
+  token: ApiToken;
+  days: { day: string; requests: number; errors: number }[];
+  routes: { route: string; requests: number; errors: number }[];
+}
+export interface ApiMessage { id: number; phone: string; name: string; body: string; status: RecipientStatus; error?: string; createdAt: number; sentAt?: number }
+export interface ApiMessagePage { total: number; items: ApiMessage[] }

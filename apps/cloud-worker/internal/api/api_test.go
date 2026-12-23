@@ -210,7 +210,7 @@ func TestCloudAPI(t *testing.T) {
 
 	// campaign lifecycle
 	code, camp, _ := c.do("POST", "/api/campaigns", map[string]any{"name": "Diwali", "templateId": tpl["id"], "listId": listID,
-		"minDelayMs": 0, "maxDelayMs": 0, "attachmentId": att["id"], "mode": "cloud"})
+		"minDelayMs": 3000, "maxDelayMs": 3000, "attachmentId": att["id"], "mode": "cloud"})
 	if code != 201 || camp["mode"] != "cloud" || camp["status"] != "draft" {
 		t.Fatalf("create %d %v", code, camp)
 	}

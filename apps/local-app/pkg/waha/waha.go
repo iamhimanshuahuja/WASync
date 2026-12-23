@@ -79,6 +79,8 @@ type Client struct {
 	Session string
 	APIKey  string // from OS keychain, never sent to the browser
 	HTTP    *http.Client
+	// Webhook, if set, is where WAHA reports incoming messages.
+	Webhook *Webhook
 }
 
 func New(baseURL, session, apiKey string) *Client {

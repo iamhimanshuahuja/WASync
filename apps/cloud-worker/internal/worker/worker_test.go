@@ -80,7 +80,7 @@ func setup(t *testing.T, quota int, phones ...string) (*pgxpool.Pool, *store.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Start(ctx, ws, id); err != nil {
+	if err := st.Start(ctx, ws, id, 0); err != nil {
 		t.Fatal(err)
 	}
 	return pool, st, ws, id

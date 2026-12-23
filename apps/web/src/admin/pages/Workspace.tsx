@@ -52,6 +52,7 @@ export function WorkspacePage({ id }: { id: string }) {
       <DevicesCard ws={ws} hasLicense={!!active} reload={reload} />
       <WahaCard ws={ws} reload={reload} />
       <MembersCard ws={ws} reload={reload} />
+      <ApiCard ws={ws} reload={reload} />
       <UsageCard ws={ws} />
     </div>
   );
@@ -349,6 +350,25 @@ function MembersCard({ ws, reload }: { ws: Workspace; reload: () => void }) {
             ))}
           </tbody>
         </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---- API ----
+
+function ApiCard({ ws, reload }: { ws: Workspace; reload: () => void }) {
+  const { msg, busy, run } = useAction(reload);
+  const [limit, setLimit] = useState(ws.apiDailyLimit === null ? "" : String(ws.apiDailyLimit));
+  return (
+    <Card>
+      <CardHeader><CardTitle>API</CardTitle><CardDescription>How many messages each API token of this customer may send in 24 hours, campaigns included. 0 turns off sending through the API.</CardDescription></CardHeader>
+      <CardContent className="grid gap-4">
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); run(() => call("set_api_limit", { workspaceId: ws.id, dailyLimit: limit === "" ? null : Number(limit) }), "Saved."); }}>
+          <div className="grid gap-1.5"><Label htmlFor="api-limit">Daily limit per token</Label><Input id="api-limit" type="number" min={0} max={1000000} step={1} className="w-48" placeholder="1000 (default)" value={limit} onChange={(e) => setLimit(e.target.value)} /></div>
+          <Button type="submit" variant="outline" disabled={busy}>Save</Button>
+        </form>
+        <Notice msg={msg} />
       </CardContent>
     </Card>
   );

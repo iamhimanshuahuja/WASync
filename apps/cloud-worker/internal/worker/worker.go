@@ -35,6 +35,9 @@ const (
 	sendTimeout = 45 * time.Second
 	idlePoll    = time.Second
 	blockedWait = time.Minute
+	// Pause after a single message sent through the API (campaigns set their own).
+	singleMinDelay = 3000
+	singleMaxDelay = 8000
 )
 
 type Worker struct {
@@ -118,7 +121,7 @@ func (w *Worker) Recover(ctx context.Context) (int64, error) {
 }
 
 type job struct {
-	id, campaignID     int64
+	id                 int64
 	chatID, body, key  string
 	attempts           int
 	minDelay, maxDelay int64
@@ -140,7 +143,9 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 		WHERE s.workspace_id = (
 		  SELECT s2.workspace_id FROM cloud_workspace_state s2
 		  WHERE NOT s2.paused AND s2.next_send_at <= now() AND (s2.lease_until IS NULL OR s2.lease_until < now())
-		    AND EXISTS (SELECT 1 FROM cloud_campaigns c WHERE c.workspace_id=s2.workspace_id AND c.status='running')
+		    AND (EXISTS (SELECT 1 FROM cloud_campaigns c WHERE c.workspace_id=s2.workspace_id AND c.status='running')
+		      OR EXISTS (SELECT 1 FROM cloud_messages m WHERE m.workspace_id=s2.workspace_id AND m.campaign_id IS NULL
+		        AND m.status='pending' AND m.next_attempt_at <= now()))
 		  ORDER BY s2.next_send_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING s.workspace_id::text`, w.ID, fmt.Sprintf("%d seconds", int(leaseFor.Seconds()))).Scan(&ws)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -169,12 +174,14 @@ func (w *Worker) sendOne(ctx context.Context, ws string) (release, error) {
 		return release{}, err
 	}
 	var j job
-	err := w.DB.QueryRow(ctx, `SELECT m.id, m.campaign_id, m.chat_id, COALESCE(m.body,''), m.idempotency_key, m.attempts,
-		c.min_delay_ms, c.max_delay_ms, COALESCE(c.attachment_id,0)
-		FROM cloud_messages m JOIN cloud_campaigns c ON c.id=m.campaign_id
-		WHERE c.workspace_id=$1 AND c.status='running' AND m.status='pending' AND m.next_attempt_at <= now()
-		ORDER BY c.started_at, m.id LIMIT 1`, ws).
-		Scan(&j.id, &j.campaignID, &j.chatID, &j.body, &j.key, &j.attempts, &j.minDelay, &j.maxDelay, &j.attachmentID)
+	// Single messages (API, no campaign) go first: they are usually about
+	// something that just happened and shouldn't wait behind a long campaign.
+	err := w.DB.QueryRow(ctx, `SELECT m.id, m.chat_id, COALESCE(m.body,''), m.idempotency_key, m.attempts,
+		COALESCE(c.min_delay_ms,$2), COALESCE(c.max_delay_ms,$3), COALESCE(c.attachment_id,m.attachment_id,0)
+		FROM cloud_messages m LEFT JOIN cloud_campaigns c ON c.id=m.campaign_id
+		WHERE m.workspace_id=$1 AND (m.campaign_id IS NULL OR c.status='running') AND m.status='pending' AND m.next_attempt_at <= now()
+		ORDER BY m.campaign_id IS NOT NULL, c.started_at, m.id LIMIT 1`, ws, singleMinDelay, singleMaxDelay).
+		Scan(&j.id, &j.chatID, &j.body, &j.key, &j.attempts, &j.minDelay, &j.maxDelay, &j.attachmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return release{next: 2 * time.Second, state: "idle"}, nil
 	}
