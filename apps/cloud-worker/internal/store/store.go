@@ -325,7 +325,13 @@ type Campaign struct {
 	StartedAt     *int64 `json:"startedAt,omitempty"`
 	CompletedAt   *int64 `json:"completedAt,omitempty"`
 	Counts        Counts `json:"counts"`
+	// APITokenID is set when the campaign is created through the public API.
+	APITokenID int64 `json:"-"`
 }
+
+// MinCampaignDelayMs is the shortest pause the cloud API accepts between two
+// messages of a campaign; faster sending gets WhatsApp numbers banned.
+const MinCampaignDelayMs = 3000
 
 const campaignCols = `c.id, c.name, COALESCE(c.template_id,0), COALESCE(c.list_id,0), c.status, c.min_delay_ms, c.max_delay_ms,
 	COALESCE(c.attachment_id,0), c.scheduled_at, COALESCE(c.schedule_error,''), c.created_at, c.started_at, c.completed_at,
@@ -402,8 +408,8 @@ func (s *Store) CreateCampaign(ctx context.Context, ws, userID string, c Campaig
 		att = c.AttachmentID
 	}
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO cloud_campaigns(workspace_id,name,template_id,list_id,attachment_id,min_delay_ms,max_delay_ms,created_by,scheduled_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, ws, c.Name, c.TemplateID, c.ListID, att, c.MinDelayMs, c.MaxDelayMs, userID, sched).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO cloud_campaigns(workspace_id,name,template_id,list_id,attachment_id,min_delay_ms,max_delay_ms,created_by,scheduled_at,api_token_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10::bigint,0)) RETURNING id`, ws, c.Name, c.TemplateID, c.ListID, att, c.MinDelayMs, c.MaxDelayMs, userID, sched, c.APITokenID).Scan(&id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit(ctx)
@@ -411,12 +417,18 @@ func (s *Store) CreateCampaign(ctx context.Context, ws, userID string, c Campaig
 
 // Start materializes one message per list member and marks the campaign
 // running, in one transaction. Idempotency keys make a double start harmless.
-func (s *Store) Start(ctx context.Context, ws string, id int64) error {
+// tokenID is the API token that starts it, 0 for the web app.
+func (s *Store) Start(ctx context.Context, ws string, id, tokenID int64) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if tokenID > 0 {
+		if err := lockToken(ctx, tx, tokenID); err != nil {
+			return err
+		}
+	}
 	var status, body string
 	var listID int64
 	err = tx.QueryRow(ctx, `SELECT c.status, COALESCE(t.body,''), COALESCE(c.list_id,0) FROM cloud_campaigns c
@@ -458,16 +470,21 @@ func (s *Store) Start(ctx context.Context, ws string, id int64) error {
 		if r.optedOut {
 			st, lastErr = "skipped", "contact opted out"
 		}
-		b.Queue(`INSERT INTO cloud_messages(workspace_id,campaign_id,contact_id,phone_e164,name,chat_id,body,status,idempotency_key,last_error)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
+		b.Queue(`INSERT INTO cloud_messages(workspace_id,campaign_id,contact_id,phone_e164,name,chat_id,body,status,idempotency_key,last_error,api_token_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11::bigint,0)) ON CONFLICT DO NOTHING`,
 			ws, id, r.id, r.phone, r.name, waha.ChatID(r.phone), message.Render(body, r.name, r.attrs), st,
-			fmt.Sprintf("cloud-c%d-ct%d", id, r.id), lastErr)
+			fmt.Sprintf("cloud-c%d-ct%d", id, r.id), lastErr, tokenID)
 	}
 	if err := tx.SendBatch(ctx, b).Close(); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE cloud_campaigns SET status='running', started_at=now(), scheduled_at=null,
-		schedule_error=null, updated_at=now() WHERE id=$1`, id); err != nil {
+	if tokenID > 0 {
+		if err := checkDailyLimit(ctx, tx, tokenID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cloud_campaigns SET status='running', api_token_id=NULLIF($2::bigint,0), started_at=now(), scheduled_at=null,
+		schedule_error=null, updated_at=now() WHERE id=$1`, id, tokenID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO cloud_workspace_state(workspace_id) VALUES($1) ON CONFLICT DO NOTHING`, ws); err != nil {
@@ -476,8 +493,9 @@ func (s *Store) Start(ctx context.Context, ws string, id int64) error {
 	return tx.Commit(ctx)
 }
 
-// Schedule sets (at != nil) or clears the start time of a draft.
-func (s *Store) Schedule(ctx context.Context, ws string, id int64, at *int64) error {
+// Schedule sets (at != nil) or clears the start time of a draft. tokenID is
+// the API token that does so, 0 for the web app.
+func (s *Store) Schedule(ctx context.Context, ws string, id int64, at *int64, tokenID int64) error {
 	var v any
 	if at != nil {
 		if *at <= time.Now().UnixMilli() {
@@ -485,8 +503,8 @@ func (s *Store) Schedule(ctx context.Context, ws string, id int64, at *int64) er
 		}
 		v = time.UnixMilli(*at)
 	}
-	tag, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=$1, schedule_error=null, updated_at=now()
-		WHERE id=$2 AND workspace_id=$3 AND status='draft'`, v, id, ws)
+	tag, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=$1, schedule_error=null, api_token_id=NULLIF($4::bigint,0), updated_at=now()
+		WHERE id=$2 AND workspace_id=$3 AND status='draft'`, v, id, ws, tokenID)
 	if err != nil {
 		return err
 	}
@@ -505,24 +523,25 @@ func (s *Store) Schedule(ctx context.Context, ws string, id int64, at *int64) er
 // start (empty list) loses its schedule and records why.
 func (s *Store) StartDue(ctx context.Context) (int, error) {
 	type due struct {
-		ws string
-		id int64
+		ws    string
+		id    int64
+		token int64
 	}
-	rows, err := s.DB.Query(ctx, `SELECT workspace_id::text, id FROM cloud_campaigns
+	rows, err := s.DB.Query(ctx, `SELECT workspace_id::text, id, COALESCE(api_token_id,0) FROM cloud_campaigns
 		WHERE status='draft' AND scheduled_at <= now() ORDER BY scheduled_at, id LIMIT 100`)
 	if err != nil {
 		return 0, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
 		var d due
-		return d, r.Scan(&d.ws, &d.id)
+		return d, r.Scan(&d.ws, &d.id, &d.token)
 	})
 	if err != nil {
 		return 0, err
 	}
 	started := 0
 	for _, d := range list {
-		err := s.Start(ctx, d.ws, d.id)
+		err := s.Start(ctx, d.ws, d.id, d.token)
 		switch {
 		case err == nil:
 			started++
@@ -530,6 +549,11 @@ func (s *Store) StartDue(ctx context.Context) (int, error) {
 		case errors.Is(err, ErrEmptyAudience):
 			if _, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=null, updated_at=now(),
 				schedule_error='Not started at the scheduled time: the contact list is empty.' WHERE id=$1 AND status='draft'`, d.id); err != nil {
+				return started, err
+			}
+		case errors.Is(err, ErrDailyLimit), errors.Is(err, ErrTokenRevoked):
+			if _, err := s.DB.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=null, updated_at=now(),
+				schedule_error=$2 WHERE id=$1 AND status='draft'`, d.id, "Not started at the scheduled time: "+err.Error()+"."); err != nil {
 				return started, err
 			}
 		default:

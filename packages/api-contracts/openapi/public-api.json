@@ -3,7 +3,7 @@
   "info": {
     "title": "WASync API",
     "version": "1.0",
-    "description": "Send WhatsApp messages and run campaigns from your own software.\n\n1. Create a token on the **Tokens** tab and press **Authorize** here to try it.\n2. Send it with every request: `Authorization: Bearer wsk_…`\n3. Up to 120 requests a minute per token.\n\n**Try it out** uses your real account: messages you send here are really sent.\n\nErrors look like `{\"error\": \"what went wrong\"}`. Times are Unix milliseconds."
+    "description": "Send WhatsApp messages and run campaigns from your own software.\n\n1. Create a token on the **Tokens** tab and press **Authorize** here to try it.\n2. Send it with every request: `Authorization: Bearer wsk_…`\n3. Each token may make 120 requests a minute and queue a limited number of messages in 24 hours; `GET /account` shows how many.\n\n**Try it out** uses your real account: messages you send here are really sent.\n\nErrors look like `{\"error\": \"what went wrong\"}`. Times are Unix milliseconds."
   },
   "servers": [
     {
@@ -1251,7 +1251,7 @@
         }
       },
       "TooManyRequests": {
-        "description": "Too many requests; wait as long as Retry-After says",
+        "description": "Too many requests in a minute (wait as long as Retry-After says), or the token's daily message limit is reached; nothing was queued",
         "content": {
           "application/json": {
             "schema": {
@@ -1305,6 +1305,14 @@
                   "read",
                   "full"
                 ]
+              },
+              "dailyLimit": {
+                "type": "integer",
+                "description": "Messages this token may queue in 24 hours, campaigns included"
+              },
+              "last24h": {
+                "type": "integer",
+                "description": "Messages it queued in the last 24 hours"
               }
             }
           },
@@ -1748,13 +1756,13 @@
           },
           "minDelayMs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 3000,
             "default": 8000,
             "description": "Shortest pause between two messages"
           },
           "maxDelayMs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 3000,
             "default": 20000,
             "description": "Longest pause between two messages. Short pauses can get a WhatsApp number blocked."
           },

@@ -156,6 +156,9 @@ func (s *Store) queue(ctx context.Context, ws string, tokenID int64, idemKey str
 		return nil, false, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockToken(ctx, tx, tokenID); err != nil {
+		return nil, false, err
+	}
 	var att any
 	if in.AttachmentID > 0 {
 		tag, err := tx.Exec(ctx, `UPDATE cloud_attachments SET temporary=false WHERE id=$1 AND workspace_id=$2`, in.AttachmentID, ws)
@@ -193,6 +196,11 @@ func (s *Store) queue(ctx context.Context, ws string, tokenID int64, idemKey str
 			return nil, false, err
 		}
 		out = append(out, m)
+	}
+	if created {
+		if err := checkDailyLimit(ctx, tx, tokenID); err != nil {
+			return nil, false, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO cloud_workspace_state(workspace_id) VALUES($1) ON CONFLICT DO NOTHING`, ws); err != nil {
 		return nil, false, err

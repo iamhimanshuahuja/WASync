@@ -44,4 +44,18 @@ alter table public.cloud_messages add column api_token_id bigint references publ
 create index cloud_messages_single on public.cloud_messages (workspace_id, id) where campaign_id is null;
 create index cloud_messages_single_pending on public.cloud_messages (workspace_id, next_attempt_at)
   where campaign_id is null and status = 'pending';
-create index cloud_messages_api_token on public.cloud_messages (api_token_id) where api_token_id is not null;
+create index cloud_messages_api_token on public.cloud_messages (api_token_id, created_at) where api_token_id is not null;
+
+-- The token that started or scheduled a campaign (null: the web app). Its
+-- messages carry the token too, so they count toward the token's daily limit
+-- and are cancelled when it is revoked.
+alter table public.cloud_campaigns add column api_token_id bigint references public.api_tokens(id) on delete set null;
+create index cloud_campaigns_api_token on public.cloud_campaigns (api_token_id) where api_token_id is not null;
+
+-- Messages one API token may queue in 24 hours; null = the default, 0 = none.
+alter table public.workspaces add column api_daily_limit integer check (api_daily_limit >= 0);
+create or replace function public.workspace_api_daily_limit(p_workspace uuid) returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce((select api_daily_limit from workspaces where id = p_workspace), 1000)
+$$;
+revoke execute on function public.workspace_api_daily_limit from public, anon, authenticated;

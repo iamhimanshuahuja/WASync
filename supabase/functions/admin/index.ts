@@ -204,6 +204,7 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     const email = new Map(users.map((u) => [u.id, u.email]));
     return {
       id: ws.id, name: ws.name, ownerId: ws.owner_id, ownerEmail: email.get(ws.owner_id) ?? null, createdAt: ws.created_at,
+      apiDailyLimit: ws.api_daily_limit, // null = default
       members: (members.data ?? []).map((m) => ({ userId: m.user_id, email: email.get(m.user_id) ?? null, role: m.role })),
       licenses: await Promise.all((licenses.data ?? []).map(async (l) => ({
         id: l.id, planId: l.plan_id, planName: l.plans?.name, status: l.status,
@@ -260,6 +261,16 @@ const actions: Record<string, (c: Ctx) => Promise<unknown>> = {
     const name = str(c.p, "name");
     must(await c.db.from("workspaces").update({ name }).eq("id", id));
     await audit(c, "workspace.rename", `workspace:${id}`, { name });
+    return { ok: true };
+  },
+
+  // Messages each API token of the workspace may queue in 24 hours.
+  // null = the default (1,000), 0 = no sending through the API.
+  async set_api_limit(c) {
+    const id = str(c.p, "workspaceId");
+    const limit = int(c.p, "dailyLimit", true);
+    must(await c.db.from("workspaces").update({ api_daily_limit: limit }).eq("id", id));
+    await audit(c, "workspace.api_limit", `workspace:${id}`, { dailyLimit: limit });
     return { ok: true };
   },
 

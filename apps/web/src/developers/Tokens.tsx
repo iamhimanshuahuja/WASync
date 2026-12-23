@@ -30,7 +30,7 @@ export function Tokens({ secret, setSecret }: { secret: string; setSecret: (s: s
   useEffect(load, [load]);
 
   const revoke = async (t: ApiToken) => {
-    if (!confirm(`Revoke "${t.name}"? Any software using it stops working immediately. This can't be undone.`)) return;
+    if (!confirm(`Revoke "${t.name}"? Any software using it stops working immediately${t.waiting ? `, and ${t.waiting.toLocaleString()} waiting ${t.waiting === 1 ? "message is" : "messages are"} cancelled` : ""}. This can't be undone.`)) return;
     setError("");
     try {
       await backend.revokeApiToken!(t.id);
@@ -101,7 +101,7 @@ export function Tokens({ secret, setSecret }: { secret: string; setSecret: (s: s
                       </div>
                       <div className="text-xs text-muted-foreground sm:text-right">
                         <div>{t.requests.toLocaleString()} {t.requests === 1 ? "request" : "requests"} · {t.messages.toLocaleString()} {t.messages === 1 ? "message" : "messages"}</div>
-                        <div>{t.lastUsedAt ? `Last used ${time(t.lastUsedAt)}` : "Never used"}</div>
+                        <div>{t.status === "active" && `${t.last24h.toLocaleString()} of ${t.dailyLimit.toLocaleString()} messages in 24 hours · `}{t.lastUsedAt ? `Last used ${time(t.lastUsedAt)}` : "Never used"}</div>
                       </div>
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? 0 : t.id)}><BarChart3 className="h-3.5 w-3.5" /> Usage</Button>

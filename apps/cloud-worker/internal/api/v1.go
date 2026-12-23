@@ -61,6 +61,12 @@ var v1Routes = []v1Route{
 
 func token(r *http.Request) store.TokenAuth { return r.Context().Value(tokenKey).(store.TokenAuth) }
 
+// tokenID is 0 for a request of the web app.
+func tokenID(r *http.Request) int64 {
+	t, _ := r.Context().Value(tokenKey).(store.TokenAuth)
+	return t.ID
+}
+
 func (d *Deps) v1(webApp http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range v1Routes {
@@ -186,7 +192,12 @@ func (d *Deps) account(w http.ResponseWriter, r *http.Request) {
 		respond(w, 0, nil, err)
 		return
 	}
-	out := map[string]any{"token": map[string]string{"name": t.Name, "access": t.Access}, "sender": st}
+	used, limit, err := d.Store.TokenAllowance(r.Context(), t.ID)
+	if err != nil {
+		respond(w, 0, nil, err)
+		return
+	}
+	out := map[string]any{"token": map[string]any{"name": t.Name, "access": t.Access, "dailyLimit": limit, "last24h": used}, "sender": st}
 	for _, x := range list {
 		if x.ID == t.WorkspaceID {
 			out["workspace"] = map[string]string{"id": x.ID, "name": x.Name}

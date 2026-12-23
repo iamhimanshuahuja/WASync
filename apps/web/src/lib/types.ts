@@ -124,7 +124,7 @@ export interface WhatsAppQR { mimetype: string; data: string }
 export interface ApiToken {
   id: number; name: string; hint: string; access: "read" | "full"; status: "active" | "expired" | "revoked";
   createdBy: string; createdAt: number; expiresAt?: number; lastUsedAt?: number; revokedAt?: number;
-  requests: number; messages: number; canRevoke: boolean;
+  requests: number; messages: number; waiting: number; last24h: number; dailyLimit: number; canRevoke: boolean;
 }
 export interface ApiTokenUsage {
   token: ApiToken;

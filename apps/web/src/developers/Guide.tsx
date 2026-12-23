@@ -90,7 +90,7 @@ export function Guide({ secret }: { secret: string }) {
           </li>
         ))}
       </ol>
-      <p className="text-sm text-muted-foreground">Up to 120 requests a minute per token. Every request is listed in the Swagger docs. Only message people who agreed to hear from you.</p>
+      <p className="text-sm text-muted-foreground">Each token has a limit of 120 requests a minute and a daily message limit, shown on the Tokens tab. Every request is listed in the Swagger docs. Only message people who agreed to hear from you.</p>
     </div>
   );
 }

@@ -359,6 +359,11 @@ func (d *Deps) createCampaign(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &c) {
 		return
 	}
+	if c.MinDelayMs < store.MinCampaignDelayMs {
+		writeErr(w, 400, fmt.Sprintf("minDelayMs must be at least %d: sending faster can get your WhatsApp number banned", store.MinCampaignDelayMs))
+		return
+	}
+	c.APITokenID = tokenID(r)
 	id, err := d.Store.CreateCampaign(r.Context(), wsID(r), user(r).ID, c)
 	if err != nil {
 		respond(w, 0, nil, err)
@@ -377,7 +382,7 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("action") {
 	case "start":
-		err = d.Store.Start(ctx, w0, id)
+		err = d.Store.Start(ctx, w0, id, tokenID(r))
 	case "pause":
 		err = d.Store.Pause(ctx, w0, id)
 	case "resume":
@@ -391,7 +396,7 @@ func (d *Deps) campaignAction(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &in) {
 			return
 		}
-		err = d.Store.Schedule(ctx, w0, id, in.ScheduledAt)
+		err = d.Store.Schedule(ctx, w0, id, in.ScheduledAt, tokenID(r))
 	default:
 		writeErr(w, 404, "unknown action")
 		return
@@ -543,6 +548,10 @@ func respond(w http.ResponseWriter, code int, v any, err error) {
 		writeJSON(w, code, v)
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, 404, err.Error())
+	case errors.Is(err, store.ErrTokenRevoked):
+		writeErr(w, 401, err.Error())
+	case errors.Is(err, store.ErrDailyLimit):
+		writeErr(w, 429, err.Error())
 	case errors.Is(err, store.ErrInvalidState), errors.Is(err, store.ErrKeyReused), errors.Is(err, store.ErrMessageNotPending):
 		writeErr(w, 409, err.Error())
 	case errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrEmptyAudience), errors.Is(err, store.ErrUnsupportedImage),

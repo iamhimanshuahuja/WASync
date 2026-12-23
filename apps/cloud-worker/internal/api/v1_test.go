@@ -279,7 +279,7 @@ func TestAPITokens(t *testing.T) {
 	_, u, _ := owner.do("GET", "/api/tokens/"+fullID+"/usage", nil)
 	days := u["days"].([]any)
 	today := days[len(days)-1].(map[string]any)
-	if len(days) != 30 || today["requests"].(float64) < 10 || today["errors"].(float64) < 4 || u["token"].(map[string]any)["messages"].(float64) != 5 {
+	if len(days) != 30 || today["requests"].(float64) < 10 || today["errors"].(float64) < 4 || u["token"].(map[string]any)["messages"].(float64) != 7 {
 		t.Fatalf("usage %v", u)
 	}
 	routes, _ := json.Marshal(u["routes"])
@@ -328,9 +328,86 @@ func TestAPITokens(t *testing.T) {
 	if code, out, _ := full.do("GET", "/api/v1/account", nil); code != 401 || !strings.Contains(out["error"].(string), "revoked") {
 		t.Fatalf("revoked %d %v", code, out)
 	}
+	// misuse: the daily limit, and revoking stops what is still waiting
+	pool.Exec(ctx, `UPDATE workspaces SET api_daily_limit=4 WHERE id=$1`, ws)
+	thiefID, thief := create(owner, "full", nil)
+	sender = thief
+	if code, _ := send("a", map[string]any{"phones": []string{"+919000000021", "+919000000022"}, "body": "spam"}); code != 202 {
+		t.Fatalf("under the limit: %d", code)
+	}
+	if code, out := send("b", map[string]any{"phones": []string{"+919000000023", "+919000000024", "+919000000025"}, "body": "spam"}); code != 429 {
+		t.Fatalf("over the limit: %d %v", code, out)
+	}
+	campaign := func(c client) string {
+		t.Helper()
+		_, camp, _ := c.do("POST", "/api/v1/campaigns", map[string]any{"name": "S", "templateId": tpl["id"], "listId": l["id"]})
+		return itoa(int(camp["id"].(float64)))
+	}
+	running, scheduled := campaign(thief), campaign(thief)
+	if code, out, _ := thief.do("POST", "/api/v1/campaigns/"+running+"/start", nil); code != 200 { // two recipients: exactly at the limit
+		t.Fatalf("campaign at the limit: %d %v", code, out)
+	}
+	if code, _, _ := thief.do("POST", "/api/v1/campaigns/"+scheduled+"/start", nil); code != 429 {
+		t.Fatalf("campaign over the limit: %d", code)
+	}
+	if code, _ := send("c", map[string]any{"phone": "+919000000023", "body": "spam"}); code != 429 {
+		t.Fatalf("single message over the limit: %d", code)
+	}
+	if code, _ := send("a", map[string]any{"phones": []string{"+919000000021", "+919000000022"}, "body": "spam"}); code != 200 {
+		t.Fatalf("a repeat must not count again: %d", code)
+	}
+	if _, a, _ := thief.do("GET", "/api/v1/account", nil); a["token"].(map[string]any)["last24h"] != 4.0 || a["token"].(map[string]any)["dailyLimit"] != 4.0 {
+		t.Fatalf("account %v", a["token"])
+	}
+	// a schedule that comes due over the limit is dropped with a reason
+	due := func() map[string]any {
+		t.Helper()
+		if code, _, _ := thief.do("POST", "/api/v1/campaigns/"+scheduled+"/schedule", map[string]any{"scheduledAt": time.Now().Add(time.Hour).UnixMilli()}); code != 200 {
+			t.Fatalf("schedule %d", code)
+		}
+		pool.Exec(ctx, `UPDATE cloud_campaigns SET scheduled_at=now()-interval '1 second' WHERE id=$1::bigint`, scheduled)
+		if _, err := st.StartDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+		_, c, _ := thief.do("GET", "/api/v1/campaigns/"+scheduled, nil)
+		return c
+	}
+	if c := due(); c["status"] != "draft" || c["scheduledAt"] != nil || !strings.Contains(c["scheduleError"].(string), "daily limit") {
+		t.Fatalf("due over the limit %v", c)
+	}
+	thief.do("POST", "/api/v1/campaigns/"+scheduled+"/schedule", map[string]any{"scheduledAt": time.Now().Add(time.Hour).UnixMilli()})
+	if _, out, _ := owner.do("POST", "/api/tokens/"+thiefID+"/revoke", nil); out["waiting"] != 0.0 || out["messages"] != 4.0 {
+		t.Fatalf("revoke %v", out)
+	}
+	before := len(snd.texts)
+	for range 3 {
+		step()
+	}
+	if len(snd.texts) != before {
+		t.Fatalf("sent after revoking: %v", snd.texts[before:])
+	}
+	if _, c, _ := owner.do("GET", "/api/campaigns/"+running, nil); c["status"] != "cancelled" || c["counts"].(map[string]any)["cancelled"] != 2.0 {
+		t.Fatalf("campaign of a revoked token %v", c)
+	}
+	if _, c, _ := owner.do("GET", "/api/campaigns/"+scheduled, nil); c["scheduledAt"] != nil {
+		t.Fatalf("schedule of a revoked token %v", c)
+	}
+	// starting from the web app is not limited by an API token
+	if code, _, _ := owner.do("POST", "/api/campaigns/"+scheduled+"/start", nil); code != 200 {
+		t.Fatalf("start in the web app: %d", code)
+	}
+	if code, _, _ := owner.do("POST", "/api/campaigns", map[string]any{"name": "Fast", "templateId": tpl["id"], "listId": l["id"], "minDelayMs": 0, "maxDelayMs": 0}); code != 400 {
+		t.Fatalf("campaign without delays: %d", code)
+	}
+	// blocking the user in /admin
+	_, blocked := create(owner, "full", nil)
+	pool.Exec(ctx, `UPDATE auth.users SET banned_until=now()+interval '1 day' WHERE id=$1`, uid)
+	if code, _, _ := blocked.do("GET", "/api/v1/account", nil); code != 401 {
+		t.Fatalf("token of a blocked user: %d", code)
+	}
 	var audit int
 	pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action='api_token.revoke'`).Scan(&audit)
-	if audit != 2 {
+	if audit != 3 {
 		t.Fatalf("audit rows %d", audit)
 	}
 }

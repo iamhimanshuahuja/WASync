@@ -77,13 +77,13 @@ func TestScheduledCampaignStartsOnceWhenDue(t *testing.T) {
 		t.Fatalf("empty list: %+v", b)
 	}
 	later := time.Now().Add(time.Hour).UnixMilli()
-	if err := st.Schedule(ctx, ws, id, &later); !errors.Is(err, store.ErrInvalidState) {
+	if err := st.Schedule(ctx, ws, id, &later, 0); !errors.Is(err, store.ErrInvalidState) {
 		t.Fatalf("reschedule running: %v", err)
 	}
-	if err := st.Schedule(ctx, ws, bad, &later); err != nil {
+	if err := st.Schedule(ctx, ws, bad, &later, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Schedule(ctx, "00000000-0000-0000-0000-000000000000", bad, nil); !errors.Is(err, store.ErrNotFound) {
+	if err := st.Schedule(ctx, "00000000-0000-0000-0000-000000000000", bad, nil, 0); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("other workspace: %v", err)
 	}
 }

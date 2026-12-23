@@ -62,6 +62,8 @@ export interface Device {
 
 export interface Workspace {
   id: string; name: string; ownerId: string; ownerEmail: string | null; createdAt: string;
+  /** Messages per API token in 24 hours; null = the default of 1,000. */
+  apiDailyLimit: number | null;
   members: { userId: string; email: string | null; role: string }[];
   licenses: License[];
   devices: Device[];

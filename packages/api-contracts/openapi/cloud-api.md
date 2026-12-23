@@ -87,6 +87,14 @@ served routes differ. The web app shows it with Swagger UI under **API**
   can't manage tokens or the WhatsApp link, and sign-in sessions don't work there.
 - **Limits:** 120 requests a minute per token (burst 30), then `429` with
   `Retry-After`. Counted in memory per service instance.
+- **Daily limit:** each token may queue 1,000 messages in 24 hours, recipients of
+  campaigns it starts or schedules included, then `429`. Operators change it per
+  workspace in `/admin` (`workspaces.api_daily_limit`; 0 = no sending).
+- **Revoking** also cancels the token's waiting messages, cancels campaigns it
+  started and unschedules drafts it scheduled. Blocking a user in `/admin` stops
+  their tokens; what they already queued still goes out unless revoked or the
+  license is suspended.
+- **Campaign pace:** the cloud API refuses `minDelayMs` below 3000, in the web app too.
 - **Single messages:** `POST /api/v1/messages` queues a `cloud_messages` row
   without a campaign. The same worker sends it under the same status contract,
   quota, suppression list and "Pause all", ahead of campaign messages and

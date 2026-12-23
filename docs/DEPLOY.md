@@ -88,7 +88,8 @@ curl http://127.0.0.1:8080/api/health    # {"status":"ok"}
 ```
 
 **Upgrade:** first apply new database migrations from your computer (`supabase db push`;
-the new program needs them, the old one keeps working with them). Then build a new package, copy it, unpack, `sudo ./install.sh app.example.com`.
+the new program needs them, the old one keeps working with them) and
+`supabase functions deploy admin`. Then build a new package, copy it, unpack, `sudo ./install.sh app.example.com`.
 Settings in `/etc/wasync/wasync.env` are kept. Messages being sent during the
 restart are marked "unknown" and never resent, as in the desktop app.
 

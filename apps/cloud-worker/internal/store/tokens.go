@@ -22,6 +22,7 @@ var (
 	ErrTokenInvalid = errors.New("this API token is not valid")
 	ErrTokenRevoked = errors.New("this API token was revoked")
 	ErrTokenExpired = errors.New("this API token has expired")
+	ErrDailyLimit   = errors.New("daily limit reached")
 )
 
 // APIToken is a workspace API token without its secret.
@@ -37,7 +38,10 @@ type APIToken struct {
 	LastUsedAt *int64 `json:"lastUsedAt,omitempty"`
 	RevokedAt  *int64 `json:"revokedAt,omitempty"`
 	Requests   int64  `json:"requests"` // all time
-	Messages   int64  `json:"messages"` // single messages submitted, all time
+	Messages   int64  `json:"messages"` // queued, campaigns included, all time
+	Waiting    int64  `json:"waiting"`  // of those, not sent yet
+	Last24h    int    `json:"last24h"`  // messages counted toward DailyLimit
+	DailyLimit int    `json:"dailyLimit"`
 	CanRevoke  bool   `json:"canRevoke"`
 }
 
@@ -65,13 +69,20 @@ const tokenCols = `t.id, t.name, t.hint, t.access,
 	CASE WHEN t.revoked_at IS NOT NULL THEN 'revoked' WHEN t.expires_at <= now() THEN 'expired' ELSE 'active' END,
 	COALESCE(u.email,''), t.created_at, t.expires_at, t.last_used_at, t.revoked_at,
 	COALESCE((SELECT sum(requests) FROM api_token_usage x WHERE x.token_id=t.id), 0),
-	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id)`
+	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id),
+	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND m.status='pending'),
+	(SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND ` + countsToday + `),
+	workspace_api_daily_limit(t.workspace_id)`
+
+// countsToday: messages m that count toward the token's daily limit.
+// Cancelled ones count, or queueing and cancelling would get around it.
+const countsToday = `m.created_at > now() - interval '24 hours' AND m.status <> 'skipped'`
 
 func scanToken(r pgx.Row) (APIToken, error) {
 	var t APIToken
 	var created time.Time
 	var exp, used, rev *time.Time
-	err := r.Scan(&t.ID, &t.Name, &t.Hint, &t.Access, &t.Status, &t.CreatedBy, &created, &exp, &used, &rev, &t.Requests, &t.Messages)
+	err := r.Scan(&t.ID, &t.Name, &t.Hint, &t.Access, &t.Status, &t.CreatedBy, &created, &exp, &used, &rev, &t.Requests, &t.Messages, &t.Waiting, &t.Last24h, &t.DailyLimit)
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.RevokedAt = ms(created), msp(exp), msp(used), msp(rev)
 	t.CanRevoke = t.RevokedAt == nil
 	return t, err
@@ -157,7 +168,31 @@ func auditToken(ctx context.Context, tx pgx.Tx, userID, action, ws string, id in
 	return err
 }
 
-// RevokeAPIToken stops a token at once. Revoking twice is harmless.
+// lockToken holds the token's row until tx ends, so that queueing, the daily
+// limit and revoking can't overlap. Take it before any campaign row.
+func lockToken(ctx context.Context, tx pgx.Tx, id int64) error {
+	var revoked bool
+	err := tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM api_tokens WHERE id=$1 FOR UPDATE`, id).Scan(&revoked)
+	if errors.Is(err, pgx.ErrNoRows) || revoked {
+		return ErrTokenRevoked
+	}
+	return err
+}
+
+// checkDailyLimit fails if the messages tx added put the token over its limit.
+func checkDailyLimit(ctx context.Context, tx pgx.Tx, id int64) error {
+	n, limit, err := tokenAllowance(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("%w: this API token may queue %d messages in 24 hours", ErrDailyLimit, limit)
+	}
+	return nil
+}
+
+// RevokeAPIToken stops a token at once and cancels everything it queued that
+// hasn't been sent, campaigns included. Revoking twice is harmless.
 func (s *Store) RevokeAPIToken(ctx context.Context, ws, userID string, id int64) (APIToken, error) {
 	t, err := s.apiToken(ctx, ws, userID, id)
 	if err != nil || t.RevokedAt != nil {
@@ -173,6 +208,17 @@ func (s *Store) RevokeAPIToken(ctx context.Context, ws, userID string, id int64)
 		return t, err
 	}
 	if tag.RowsAffected() > 0 {
+		for _, q := range []string{
+			`UPDATE cloud_campaigns SET status='cancelled', updated_at=now() WHERE api_token_id=$1 AND status IN ('running','paused')`,
+			`UPDATE cloud_campaigns SET scheduled_at=NULL, schedule_error='Not scheduled any more: the API token that scheduled it was revoked.',
+			  updated_at=now() WHERE api_token_id=$1 AND status='draft' AND scheduled_at IS NOT NULL`,
+			`UPDATE cloud_messages SET status='cancelled', last_error='the API token was revoked', updated_at=now()
+			  WHERE api_token_id=$1 AND status='pending'`,
+		} {
+			if _, err := tx.Exec(ctx, q, id); err != nil {
+				return t, err
+			}
+		}
 		if err := auditToken(ctx, tx, userID, "api_token.revoke", ws, id, t.Name); err != nil {
 			return t, err
 		}
@@ -183,14 +229,15 @@ func (s *Store) RevokeAPIToken(ctx context.Context, ws, userID string, id int64)
 	return s.apiToken(ctx, ws, userID, id)
 }
 
-// VerifyAPIToken looks the token up on every request, so a revoked token
-// stops working immediately.
+// VerifyAPIToken looks the token up on every request, so a revoked token, or
+// one of a blocked user, stops working immediately.
 func (s *Store) VerifyAPIToken(ctx context.Context, tok string) (TokenAuth, error) {
 	var a TokenAuth
 	var revoked, expired, member bool
 	err := s.DB.QueryRow(ctx, `SELECT t.id, t.name, t.access, t.workspace_id::text, t.created_by::text,
 		t.revoked_at IS NOT NULL, COALESCE(t.expires_at <= now(), false),
-		EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=t.workspace_id AND m.user_id=t.created_by),
+		EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=t.workspace_id AND m.user_id=t.created_by)
+		  AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id=t.created_by AND u.banned_until > now()),
 		workspace_web_access(t.workspace_id)
 		FROM api_tokens t WHERE t.token_hash=$1`, hashToken(tok)).
 		Scan(&a.ID, &a.Name, &a.Access, &a.WorkspaceID, &a.UserID, &revoked, &expired, &member, &a.WebApp)
@@ -262,4 +309,18 @@ func (s *Store) APITokenUsage(ctx context.Context, ws, userID string, id int64) 
 	}
 	u.Routes, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RouteUse])
 	return u, err
+}
+
+// TokenAllowance returns the messages a token queued in the last 24 hours and
+// how many it may.
+func (s *Store) TokenAllowance(ctx context.Context, id int64) (used, limit int, err error) {
+	return tokenAllowance(ctx, s.DB, id)
+}
+
+func tokenAllowance(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id int64) (used, limit int, err error) {
+	err = q.QueryRow(ctx, `SELECT (SELECT count(*) FROM cloud_messages m WHERE m.api_token_id=t.id AND `+countsToday+`),
+		workspace_api_daily_limit(t.workspace_id) FROM api_tokens t WHERE t.id=$1`, id).Scan(&used, &limit)
+	return used, limit, err
 }
